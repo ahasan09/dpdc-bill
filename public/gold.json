@@ -2,15 +2,15 @@
   "prices": [
     {
       "karat": 22,
-      "perGram": 16715,
-      "perVori": 194964
+      "perGram": 16985,
+      "perVori": 198113
     },
     {
       "karat": 21,
-      "perGram": 15965,
-      "perVori": 186216
+      "perGram": 16220,
+      "perVori": 189190
     }
   ],
-  "since": "2026-11-22T08:45:12.853Z",
+  "since": "2026-11-23T18:53:34.187Z",
   "source": "https://www.bajus.org/gold-price"
 }
