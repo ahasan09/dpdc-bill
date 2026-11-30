@@ -12,5 +12,15 @@
     }
   ],
   "since": "2026-11-30T15:46:01.790Z",
-  "source": "https://www.bajus.org/gold-price"
+  "source": "https://www.bajus.org/gold-price",
+  "history": [
+    {"since":"2026-11-08T16:43:43.967Z","prices":[{"karat":22,"perGram":19455},{"karat":21,"perGram":18580}]},
+    {"since":"2026-11-12T16:01:25.180Z","prices":[{"karat":22,"perGram":19030},{"karat":21,"perGram":18175}]},
+    {"since":"2026-11-14T13:15:34.667Z","prices":[{"karat":22,"perGram":18655},{"karat":21,"perGram":17815}]},
+    {"since":"2026-11-20T18:24:15.957Z","prices":[{"karat":22,"perGram":17245},{"karat":21,"perGram":16470}]},
+    {"since":"2026-11-22T08:45:12.853Z","prices":[{"karat":22,"perGram":16715},{"karat":21,"perGram":15965}]},
+    {"since":"2026-11-23T18:53:34.187Z","prices":[{"karat":22,"perGram":16985},{"karat":21,"perGram":16220}]},
+    {"since":"2026-11-27T14:24:03.237Z","prices":[{"karat":22,"perGram":17055},{"karat":21,"perGram":16290}]},
+    {"since":"2026-11-30T15:46:01.790Z","prices":[{"karat":22,"perGram":17460},{"karat":21,"perGram":16675}]}
+  ]
 }

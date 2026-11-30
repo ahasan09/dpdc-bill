@@ -2,6 +2,7 @@ import { Coins, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { BAJUS_URL, sanitizeGoldPrices, type GoldPrices } from '../lib/gold'
 import { useI18n } from '../lib/i18n'
+import { GoldChart } from './GoldChart'
 import { Card, CardHeader, CardTitle } from './ui/card'
 import { Skeleton } from './ui/skeleton'
 
@@ -64,6 +65,7 @@ export function GoldCard() {
           <p className="min-h-4 text-xs text-muted-foreground">
             {loaded ? t('goldSince', { date: formatDate(loaded.since.slice(0, 10)) }) : ''}
           </p>
+          {loaded && <GoldChart history={loaded.history} karats={loaded.prices.map((p) => p.karat)} />}
         </>
       )}
     </Card>

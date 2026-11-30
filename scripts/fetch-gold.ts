@@ -1,12 +1,13 @@
 /**
- * Reads the gold prices (see KARATS) from bajus.org and writes public/gold.json.
+ * Reads the gold prices (see KARATS) from bajus.org and writes public/gold.json,
+ * adding each new price to its history.
  * The file only changes when a price changes, so the sync job commits (and
  * redeploys) only then. Exits non-zero if the page can't be read.
  *
  * Run: node scripts/fetch-gold.ts   (or npm run gold to also commit and push)
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { BAJUS_URL, KARATS, parseBajusPerGram, perVori, sanitizeGoldPrices } from '../src/lib/gold.ts'
+import { BAJUS_URL, KARATS, goldFileJson, parseBajusPerGram, perVori, sanitizeGoldPrices } from '../src/lib/gold.ts'
 
 const FILE = new URL('../public/gold.json', import.meta.url)
 
@@ -35,6 +36,9 @@ const same =
 if (same) {
   console.log(`Unchanged: ${describe(prices)} BDT/gram since ${previous!.since}`)
 } else {
-  writeFileSync(FILE, JSON.stringify({ prices, since: new Date().toISOString(), source: BAJUS_URL }, null, 2) + '\n')
+  // Keep every change so the app can chart how the price moved.
+  const since = new Date().toISOString()
+  const history = [...(previous?.history ?? []), { since, prices }]
+  writeFileSync(FILE, goldFileJson({ prices, since, source: BAJUS_URL, history }))
   console.log(`Updated: ${previous ? describe(previous.prices) : '—'} → ${describe(prices)} BDT/gram`)
 }

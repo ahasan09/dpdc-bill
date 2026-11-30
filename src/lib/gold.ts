@@ -22,11 +22,19 @@ export interface KaratPrice {
   perVori: number
 }
 
+export interface GoldChange {
+  /** ISO time these prices were first seen on bajus.org */
+  since: string
+  prices: KaratPrice[]
+}
+
 export interface GoldPrices {
   prices: KaratPrice[]
   /** ISO time these prices were first seen on bajus.org */
   since: string
   source: string
+  /** Every price change the sync job has seen, oldest first; the last one is the current price. */
+  history: GoldChange[]
 }
 
 /** Reads "21 KARAT Gold … 18,580 BDT/GRAM" from the BAJUS page. Returns null if the layout changed. */
@@ -54,19 +62,79 @@ const toKaratPrice = (v: unknown): KaratPrice | null =>
     ? { karat: v.karat, perGram: v.perGram, perVori: perVori(v.perGram) }
     : null
 
-/** Defensive parse of gold.json. Also reads the older single-price file ({ karat, perGram, … }). */
-export function sanitizeGoldPrices(raw: unknown): GoldPrices | null {
-  if (!isObj(raw)) return null
-  const list = Array.isArray(raw.prices) ? raw.prices : [raw]
-  const prices = list
+const toKaratPrices = (list: unknown[]): KaratPrice[] =>
+  list
     .map(toKaratPrice)
     .filter((p): p is KaratPrice => p !== null)
     .sort((a, b) => b.karat - a.karat)
+
+const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
+
+const toChange = (v: unknown): GoldChange | null => {
+  if (!isObj(v) || !isTime(v.since) || !Array.isArray(v.prices)) return null
+  const prices = toKaratPrices(v.prices)
+  return prices.length ? { since: v.since, prices } : null
+}
+
+/** Defensive parse of gold.json. Also reads the older single-price file ({ karat, perGram, … }). */
+export function sanitizeGoldPrices(raw: unknown): GoldPrices | null {
+  if (!isObj(raw)) return null
+  const prices = toKaratPrices(Array.isArray(raw.prices) ? raw.prices : [raw])
   const { since, source } = raw
-  if (!prices.length || typeof since !== 'string' || Number.isNaN(Date.parse(since))) return null
+  if (!prices.length || !isTime(since)) return null
+
+  // Oldest first, one entry per time, never past the current price; the current price always closes it.
+  const now = Date.parse(since)
+  const history = (Array.isArray(raw.history) ? raw.history : [])
+    .map(toChange)
+    .filter((c): c is GoldChange => c !== null && Date.parse(c.since) < now)
+    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since))
+    .filter((c, i, all) => i === 0 || Date.parse(c.since) !== Date.parse(all[i - 1].since))
+  history.push({ since, prices })
+
   return {
     prices,
     since,
     source: typeof source === 'string' && /^https:\/\//.test(source) ? source : BAJUS_URL,
+    history,
   }
+}
+
+/**
+ * gold.json as the sync job writes it: the current price on top for older readers,
+ * then the history with one change per line so the file stays easy to diff.
+ */
+export function goldFileJson(gold: Pick<GoldPrices, 'prices' | 'since' | 'source' | 'history'>): string {
+  const slim = (prices: KaratPrice[]) => prices.map(({ karat, perGram }) => ({ karat, perGram }))
+  const head = JSON.stringify({ prices: gold.prices, since: gold.since, source: gold.source }, null, 2).slice(0, -2)
+  const rows = gold.history.map((c) => `    ${JSON.stringify({ since: c.since, prices: slim(c.prices) })}`)
+  return `${head},\n  "history": [\n${rows.join(',\n')}\n  ]\n}\n`
+}
+
+export interface PricePoint {
+  /** ms since epoch */
+  time: number
+  perVori: number
+  perGram: number
+}
+
+/**
+ * The price of one karat over [from, to] as a step series: the price already in effect at
+ * `from` (when known), every change inside the window, and a closing point at `to`.
+ * Empty when nothing is known before `to`.
+ */
+export function priceSteps(history: GoldChange[], karat: number, from: number, to: number): PricePoint[] {
+  const points: PricePoint[] = []
+  for (const change of history) {
+    const price = change.prices.find((p) => p.karat === karat)
+    if (!price) continue
+    const time = Date.parse(change.since)
+    if (time > to) break
+    const point = { time: Math.max(time, from), perVori: price.perVori, perGram: price.perGram }
+    if (points.length && points[points.length - 1].time === point.time) points[points.length - 1] = point
+    else points.push(point)
+  }
+  const last = points[points.length - 1]
+  if (last && last.time < to) points.push({ ...last, time: to })
+  return points
 }
