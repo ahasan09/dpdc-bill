@@ -1,7 +1,7 @@
 {
-  "name": "DPDC Bill Check",
-  "short_name": "DPDC Bill",
-  "description": "Check your DPDC postpaid electricity bill in seconds.",
+  "name": "Ghorer Hishab · ঘরের হিসাব",
+  "short_name": "ঘরের হিসাব",
+  "description": "DPDC electricity bills, house rent receipts and gold prices in one place.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -2,10 +2,10 @@ import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode }
 import { I18nContext, type I18n } from './i18nContext'
 
 const en = {
-  appName: 'DPDC Bill Check',
-  tagline: 'Check your DPDC postpaid bill in seconds',
-  unofficial: 'Unofficial helper',
-  skip: 'Skip to bill check',
+  appName: 'Ghorer Hishab',
+  tagline: 'Electricity bills, house rent and gold prices in one place',
+  appSubtitle: 'Bills, rent & gold — on your device',
+  skip: 'Skip to content',
 
   // header
   signIn: 'Sign in',
@@ -302,20 +302,19 @@ const en = {
   willAddNumber: 'This number will be added to your saved numbers.',
 
   // footer
-  footerDisclaimer:
-    'Not affiliated with DPDC. Bills are shown only on the official site, dpdc.org.bd. Saved numbers stay on this device unless you sign in.',
-  officialSite: 'Official DPDC website',
-  offline: 'You’re offline. Saved numbers still work, but DPDC needs internet.',
+  footerDisclaimer: 'Not affiliated with DPDC or BAJUS. Rent receipts stay on this device and are never uploaded.',
+  officialSites: 'Official websites',
+  offline: 'You’re offline. Checking bills and gold prices needs internet; saved numbers and rent receipts still work.',
   justNow: 'just now',
 }
 
 export type MessageKey = keyof typeof en
 
 const bn: Record<MessageKey, string> = {
-  appName: 'ডিপিডিসি বিল চেক',
-  tagline: 'সেকেন্ডেই ডিপিডিসি পোস্টপেইড বিল দেখুন',
-  unofficial: 'অনানুষ্ঠানিক সহায়ক',
-  skip: 'বিল চেকে যান',
+  appName: 'ঘরের হিসাব',
+  tagline: 'বিদ্যুৎ বিল, বাড়ি ভাড়া আর সোনার দাম এক জায়গায়',
+  appSubtitle: 'বিল, ভাড়া ও সোনা — আপনার ডিভাইসে',
+  skip: 'মূল অংশে যান',
 
   signIn: 'সাইন ইন',
   signOut: 'সাইন আউট',
@@ -599,10 +598,9 @@ const bn: Record<MessageKey, string> = {
   saveBills: '{count}টি বিল সংরক্ষণ',
   willAddNumber: 'এই নম্বরটি আপনার সংরক্ষিত নম্বরে যোগ হবে।',
 
-  footerDisclaimer:
-    'ডিপিডিসির সাথে সম্পর্কিত নয়। বিল শুধু অফিসিয়াল সাইট dpdc.org.bd-তে দেখানো হয়। সাইন ইন না করলে সংরক্ষিত নম্বর শুধু এই ডিভাইসে থাকে।',
-  officialSite: 'ডিপিডিসির অফিসিয়াল ওয়েবসাইট',
-  offline: 'আপনি অফলাইনে আছেন। সংরক্ষিত নম্বর দেখা যাবে, তবে ডিপিডিসির জন্য ইন্টারনেট লাগবে।',
+  footerDisclaimer: 'ডিপিডিসি বা বাজুসের সাথে সম্পর্কিত নয়। ভাড়ার রসিদ শুধু এই ডিভাইসে থাকে, কোথাও আপলোড হয় না।',
+  officialSites: 'অফিসিয়াল ওয়েবসাইট',
+  offline: 'আপনি অফলাইনে আছেন। বিল ও সোনার দাম দেখতে ইন্টারনেট লাগবে; সংরক্ষিত নম্বর আর ভাড়ার রসিদ দেখা যাবে।',
   justNow: 'এইমাত্র',
 }
 

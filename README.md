@@ -1,6 +1,9 @@
-# DPDC Bill Check
+# Ghorer Hishab · ঘরের হিসাব
 
-An unofficial, fast, bilingual (English / বাংলা) helper for checking DPDC postpaid electricity bills.
+A fast, bilingual (English / বাংলা) household helper: check DPDC postpaid electricity bills, keep your
+bill history, follow the BAJUS gold price, and store house rent receipts on your device.
+
+The bill checker is an unofficial helper for DPDC postpaid electricity bills.
 Save your customer numbers once. Next time the default number is already selected, and one tap opens
 the official DPDC bill page with everything filled in. You only type the 5-character security code.
 

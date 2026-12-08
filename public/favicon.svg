@@ -4,11 +4,13 @@
       <stop offset="0" stop-color="#3a5cf0"/>
       <stop offset="1" stop-color="#1c34a8"/>
     </linearGradient>
-    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffe08a"/>
       <stop offset="1" stop-color="#f5a524"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <path d="M36.5 7 13 36.5h15.5L25 57l25.5-31H35z" fill="url(#bolt)" stroke="url(#bolt)" stroke-width="2" stroke-linejoin="round"/>
+  <!-- House: roof with eaves, walls, and an arched door cut out in the tile colour -->
+  <path d="M32 10.5 8.5 31H15v18.5a4 4 0 0 0 4 4h26a4 4 0 0 0 4-4V31h6.5z" fill="url(#gold)" stroke="url(#gold)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M26.5 53.5V43a5.5 5.5 0 0 1 11 0v10.5z" fill="#2440c4"/>
 </svg>

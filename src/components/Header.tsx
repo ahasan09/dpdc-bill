@@ -1,6 +1,7 @@
-import { Cloud, LogOut, Monitor, Moon, Sun, Trash2, User, Zap } from 'lucide-react'
+import { Cloud, LogOut, Monitor, Moon, Sun, Trash2, User } from 'lucide-react'
 import type { AuthState } from '../hooks/useAuth'
 import type { ThemeChoice } from '../hooks/useTheme'
+import { AppLogo } from './AppLogo'
 import { useI18n } from '../lib/i18n'
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar'
 import { Button } from './ui/button'
@@ -40,16 +41,10 @@ export function Header({
     <header className="sticky top-0 z-40 border-b bg-background/75 backdrop-blur-md supports-[backdrop-filter]:bg-background/60">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
         <a href="#check" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-          <span
-            className="grid size-8 place-items-center rounded-lg bg-linear-to-br from-[#3a5cf0] to-[#1c34a8] text-[#ffd166] shadow-sm"
-            aria-hidden="true"
-          >
-            {/* Same tile and bolt colours as public/favicon.svg */}
-            <Zap className="size-[18px] fill-current" />
-          </span>
+          <AppLogo className="size-8 rounded-lg shadow-sm" />
           <span className="flex flex-col leading-none">
             <span className="text-[15px] font-semibold">{t('appName')}</span>
-            <span className="mt-0.5 text-[11px] text-muted-foreground">{t('unofficial')}</span>
+            <span className="mt-0.5 text-[11px] text-muted-foreground">{t('appSubtitle')}</span>
           </span>
         </a>
 

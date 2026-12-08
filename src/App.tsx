@@ -20,6 +20,7 @@ import { useOnline } from './hooks/useOnline'
 import { useTheme } from './hooks/useTheme'
 import { useUserData } from './hooks/useUserData'
 import { DPDC_HOME_URL } from './lib/dpdc'
+import { BAJUS_URL } from './lib/gold'
 import { isFirebaseConfigured } from './lib/firebase'
 import { useI18n } from './lib/i18n'
 import { deleteCloud } from './lib/storage'
@@ -101,7 +102,12 @@ export default function App() {
   return (
     <>
       <a
-        href="#check"
+        href="#main"
+        // The hash picks the tab, so move focus by hand instead of following the link.
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
         className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
         {t('skip')}
@@ -121,7 +127,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl px-4 pt-6 pb-10 sm:pt-8">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-6 pb-10 outline-none sm:pt-8">
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
 
@@ -226,16 +232,24 @@ export default function App() {
                 : t('deviceOnly')}
           </p>
           <p>{t('footerDisclaimer')}</p>
-          <p>
-            <a
-              className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-              href={DPDC_HOME_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('officialSite')} <ExternalLink className="size-3.5" />
-            </a>
-          </p>
+          <nav aria-label={t('officialSites')} className="flex items-center justify-center gap-3">
+            {[
+              ['DPDC', DPDC_HOME_URL],
+              ['BAJUS', BAJUS_URL],
+            ].map(([name, href], i) => (
+              <span key={name} className="flex items-center gap-3">
+                {i > 0 && <span aria-hidden="true">·</span>}
+                <a
+                  className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {name} <ExternalLink className="size-3.5" />
+                </a>
+              </span>
+            ))}
+          </nav>
         </div>
       </footer>
 
