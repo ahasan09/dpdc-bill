@@ -1,0 +1,457 @@
+import { Check, ChevronLeft, ChevronRight, Download, Ellipsis, FileStack, FileText, House, Paperclip, Pencil, Plus, ShieldCheck, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useFileUrl, useRent } from '../hooks/useRent'
+import { useI18n } from '../lib/i18n'
+import {
+  monthState,
+  receiptFor,
+  removeReceipt,
+  rentYears,
+  upsertReceipt,
+  yearSummary,
+  type RentHome,
+  type RentReceipt,
+  type StoredFile,
+} from '../lib/rent'
+import { BackupError } from '../lib/rentBackup'
+import { newId, todayIso } from '../lib/userData'
+import { DocumentDialog, HomeDialog, type DocValues, type HomeDetails } from './RentDialogs'
+import { RentPdfDialog, type FiledPage } from './RentPdfDialog'
+import { useToast } from './Toast'
+import { Button } from './ui/button'
+import { Card, CardHeader, CardTitle } from './ui/card'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
+import { Skeleton } from './ui/skeleton'
+import { cn } from '@/lib/utils'
+
+const EMPTY_HOME: RentHome = {
+  name: '',
+  monthlyRent: null,
+  startDate: null,
+  advance: null,
+  advancePaidOn: null,
+  advanceNote: '',
+  advanceFile: null,
+}
+
+type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'month'; year: number; month: number } | null
+
+/** House rent: the home, its advance copy, and a receipt for each month. Stored only on this device. */
+export function RentCard() {
+  const { t, formatMoney, formatDate, formatNumber, formatPeriod, shortMonth } = useI18n()
+  const toast = useToast()
+  const { data, status, update, addFile, addImage, exportBackup, importBackup } = useRent()
+  const today = todayIso()
+  const years = rentYears(data, today)
+  const [pickedYear, setPickedYear] = useState<number | null>(null)
+  const year = pickedYear !== null && years.includes(pickedYear) ? pickedYear : years[years.length - 1]
+  const [open, setOpen] = useState<Open>(null)
+  const importRef = useRef<HTMLInputElement>(null)
+  const pdfRef = useRef<HTMLInputElement>(null)
+  const [pdf, setPdf] = useState<File | null>(null)
+
+  const home = data.home
+  const summary = yearSummary(data, year, today)
+  const openReceipt = open?.kind === 'month' ? receiptFor(data, open.year, open.month) : undefined
+
+  /** Runs a storage write and reports failure; returns whether it worked. */
+  async function save(fn: Parameters<typeof update>[0], message?: string) {
+    try {
+      await update(fn)
+      if (message) toast(message)
+      return true
+    } catch {
+      toast(t('rentStorageError'), { tone: 'error' })
+      return false
+    }
+  }
+
+  async function saveHome(details: HomeDetails) {
+    if (await save((d) => ({ ...d, home: { ...(d.home ?? EMPTY_HOME), ...details } }), t('rentHomeSaved'))) setOpen(null)
+  }
+
+  async function saveAdvance(v: DocValues) {
+    const ok = await save(
+      (d) => ({
+        ...d,
+        home: { ...(d.home ?? EMPTY_HOME), advance: v.amount, advancePaidOn: v.paidOn, advanceNote: v.note, advanceFile: v.file },
+      }),
+      t('rentSaved'),
+    )
+    if (ok) setOpen(null)
+  }
+
+  async function saveMonth(year: number, month: number, v: DocValues) {
+    const existing = receiptFor(data, year, month)
+    const receipt: RentReceipt = {
+      id: existing?.id ?? newId(),
+      year,
+      month,
+      amount: v.amount,
+      paidOn: v.paidOn,
+      note: v.note,
+      file: v.file,
+      addedAt: existing?.addedAt ?? Date.now(),
+    }
+    if (await save((d) => upsertReceipt(d, receipt), t('rentSaved'))) setOpen(null)
+  }
+
+  async function deleteMonth(receipt: RentReceipt) {
+    if (!window.confirm(t('rentDeleteConfirm', { month: formatPeriod(receipt.year, receipt.month) }))) return
+    if (await save((d) => removeReceipt(d, receipt.id), t('rentDeleted'))) setOpen(null)
+  }
+
+  /** Files each picked PDF page as its month's receipt, keeping any details already saved for that month. */
+  async function savePages(pages: FiledPage[]) {
+    let stored: { page: FiledPage; file: Awaited<ReturnType<typeof addImage>> }[]
+    try {
+      stored = []
+      for (const page of pages) stored.push({ page, file: await addImage(page.blob, `${pdf?.name.replace(/\.pdf$/i, '') ?? 'scan'}-p${page.page}.jpg`) })
+    } catch {
+      toast(t('rentStorageError'), { tone: 'error' })
+      return
+    }
+    const ok = await save(
+      (d) =>
+        stored.reduce((acc, { page, file }) => {
+          const existing = receiptFor(acc, page.month.year, page.month.month)
+          return upsertReceipt(acc, {
+            id: existing?.id ?? newId(),
+            year: page.month.year,
+            month: page.month.month,
+            amount: existing ? existing.amount : (acc.home?.monthlyRent ?? null),
+            paidOn: existing?.paidOn ?? null,
+            note: existing?.note ?? '',
+            file,
+            addedAt: existing?.addedAt ?? Date.now(),
+          })
+        }, d),
+      t('rentPdfSaved', { count: stored.length }),
+    )
+    if (ok) {
+      setPdf(null)
+      // Show the year the last page went to.
+      const last = pages.at(-1)
+      if (last) setPickedYear(last.month.year)
+    }
+  }
+
+  async function onImport(file: File | undefined) {
+    if (!file) return
+    if ((home || data.receipts.length) && !window.confirm(t('rentImportConfirm'))) return
+    try {
+      await importBackup(file)
+      toast(t('rentImported'))
+    } catch (error) {
+      toast(error instanceof BackupError ? t('rentImportError') : t('rentStorageError'), { tone: 'error' })
+    }
+  }
+
+  async function onExport() {
+    try {
+      await exportBackup()
+    } catch {
+      toast(t('rentStorageError'), { tone: 'error' })
+    }
+  }
+
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={t('moreOptions')}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {home && (
+          <>
+            <DropdownMenuItem onSelect={() => setOpen({ kind: 'home' })}>
+              <Pencil /> {t('rentEditHome')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem disabled={!home && data.receipts.length === 0} onSelect={onExport}>
+          <Download /> {t('rentExport')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => importRef.current?.click()}>
+          <Upload /> {t('rentImport')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  return (
+    <Card aria-labelledby="rent-title" aria-busy={status === 'loading'}>
+      <CardHeader>
+        <CardTitle id="rent-title" className="min-w-0">
+          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary text-primary" aria-hidden="true">
+            <House className="size-4" />
+          </span>
+          <span className="truncate">{home?.name || t('rentTitle')}</span>
+        </CardTitle>
+        {status === 'ready' && home && (
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" aria-label={t('rentPdfButton')} onClick={() => pdfRef.current?.click()}>
+              <FileStack /> <span className="hidden min-[400px]:inline">{t('rentPdfButton')}</span>
+            </Button>
+            {menu}
+          </div>
+        )}
+        {status === 'ready' && !home && menu}
+        <input
+          ref={pdfRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          hidden
+          onChange={(e) => {
+            setPdf(e.target.files?.[0] ?? null)
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={importRef}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          onChange={(e) => {
+            void onImport(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+      </CardHeader>
+
+      {status === 'loading' ? (
+        <Skeleton className="h-72 rounded-lg" />
+      ) : status === 'error' ? (
+        <p className="text-sm text-muted-foreground" role="alert">
+          {t('rentLoadError')}
+        </p>
+      ) : !home ? (
+        <button
+          type="button"
+          className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed bg-muted/40 px-6 py-10 text-center outline-none transition-colors hover:border-primary/50 hover:bg-secondary/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={() => setOpen({ kind: 'home' })}
+        >
+          <span className="grid size-11 place-items-center rounded-full bg-secondary text-primary">
+            <House className="size-5" />
+          </span>
+          <span className="font-semibold">{t('rentSetUp')}</span>
+          <span className="max-w-md text-sm text-muted-foreground">{t('rentIntro')}</span>
+        </button>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <dl className="grid grid-cols-2 content-start gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-sm tabular">
+              <div>
+                <dt className="text-xs text-muted-foreground">{t('rentMonthly')}</dt>
+                <dd className="text-lg font-semibold">{home.monthlyRent != null ? formatMoney(home.monthlyRent) : '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{t('rentAdvance')}</dt>
+                <dd className="text-lg font-semibold">{home.advance != null ? formatMoney(home.advance) : '—'}</dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="sr-only">{t('rentStart')}</dt>
+                <dd className="text-xs text-muted-foreground">
+                  {home.startDate ? t('rentSince', { date: formatDate(home.startDate) }) : t('rentNoStart')}
+                </dd>
+              </div>
+            </dl>
+            <AdvanceTile
+              file={home.advanceFile}
+              paidOn={home.advancePaidOn}
+              onOpen={() => setOpen({ kind: 'advance' })}
+            />
+          </div>
+
+          <section className="grid gap-3" aria-labelledby="rent-year-title">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('rentPrevYear')}
+                  disabled={year === years[0]}
+                  onClick={() => setPickedYear(year - 1)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <h3 id="rent-year-title" className="min-w-14 text-center text-base font-semibold tabular">
+                  {formatNumber(year)}
+                </h3>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('rentNextYear')}
+                  disabled={year === years[years.length - 1]}
+                  onClick={() => setPickedYear(year + 1)}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+              <p className="text-sm tabular" role="status">
+                <span className="font-semibold">{t('rentYearSummary', { paid: summary.paid, due: summary.due })}</span>
+                {summary.total > 0 && <span className="text-muted-foreground"> · {formatMoney(summary.total)}</span>}
+                {summary.missing > 0 && <span className="text-warning"> · {t('rentMissing', { count: summary.missing })}</span>}
+              </p>
+            </div>
+
+            <ol className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 md:grid-cols-6">
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
+                <li key={month}>
+                  <MonthTile
+                    label={shortMonth(month)}
+                    fullLabel={formatPeriod(year, month)}
+                    state={monthState(data, year, month, today)}
+                    receipt={receiptFor(data, year, month)}
+                    onOpen={() => setOpen({ kind: 'month', year, month })}
+                  />
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              {t('rentDeviceOnly')}{' '}
+              <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={onExport}>
+                {t('rentExport')}
+              </button>
+            </span>
+          </p>
+        </>
+      )}
+
+      <RentPdfDialog file={pdf} data={data} onClose={() => setPdf(null)} onSave={savePages} />
+
+      <HomeDialog open={open?.kind === 'home'} home={home} onClose={() => setOpen(null)} onSave={saveHome} />
+
+      <DocumentDialog
+        open={open?.kind === 'advance'}
+        title={t('rentAdvanceCopy')}
+        subtitle={home?.name || undefined}
+        initial={
+          home && (home.advance != null || home.advanceFile || home.advancePaidOn)
+            ? { amount: home.advance, paidOn: home.advancePaidOn, note: home.advanceNote, file: home.advanceFile }
+            : null
+        }
+        defaultAmount={null}
+        onClose={() => setOpen(null)}
+        onSave={saveAdvance}
+        addFile={addFile}
+      />
+
+      <DocumentDialog
+        open={open?.kind === 'month'}
+        title={t('rentReceiptTitle')}
+        subtitle={open?.kind === 'month' ? formatPeriod(open.year, open.month) : undefined}
+        initial={openReceipt ? { amount: openReceipt.amount, paidOn: openReceipt.paidOn, note: openReceipt.note, file: openReceipt.file } : null}
+        defaultAmount={home?.monthlyRent ?? null}
+        downloadAs={open?.kind === 'month' ? open : undefined}
+        onClose={() => setOpen(null)}
+        onSave={(v) => (open?.kind === 'month' ? saveMonth(open.year, open.month, v) : Promise.resolve())}
+        onDelete={openReceipt ? () => deleteMonth(openReceipt) : undefined}
+        addFile={addFile}
+      />
+    </Card>
+  )
+}
+
+function Thumb({ file, className }: { file: StoredFile; className?: string }) {
+  const url = useFileUrl(file)
+  const isImage = file.type.startsWith('image/') && file.type !== 'image/heic' && file.type !== 'image/heif'
+  if (isImage && url) return <img src={url} alt="" className={cn('object-cover', className)} />
+  return (
+    <span className={cn('grid place-items-center bg-muted text-muted-foreground', className)}>
+      <FileText className="size-5" />
+    </span>
+  )
+}
+
+function AdvanceTile({ file, paidOn, onOpen }: { file: StoredFile | null; paidOn: string | null; onOpen: () => void }) {
+  const { t, formatDate } = useI18n()
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn(
+        'flex items-center gap-3 rounded-lg border p-2.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        !file && 'border-2 border-dashed bg-muted/40',
+      )}
+    >
+      {file ? (
+        <Thumb file={file} className="size-16 shrink-0 rounded-md border" />
+      ) : (
+        <span className="grid size-16 shrink-0 place-items-center rounded-md bg-secondary text-primary">
+          <Plus className="size-5" />
+        </span>
+      )}
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-sm font-semibold">{file ? t('rentAdvanceCopy') : t('rentAddAdvance')}</span>
+        <span className="text-xs text-muted-foreground">
+          {file ? (paidOn ? t('rentPaidDate', { date: formatDate(paidOn) }) : t('rentTapToView')) : t('rentAdvanceHint')}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function MonthTile({
+  label,
+  fullLabel,
+  state,
+  receipt,
+  onOpen,
+}: {
+  label: string
+  fullLabel: string
+  state: ReturnType<typeof monthState>
+  receipt: RentReceipt | undefined
+  onOpen: () => void
+}) {
+  const { t, formatMoney } = useI18n()
+  const stateText = {
+    paid: t('rentMonthPaid'),
+    due: t('rentMonthDue'),
+    upcoming: t('rentMonthUpcoming'),
+    before: t('rentMonthBefore'),
+  }[state]
+  const quiet = state === 'upcoming' || state === 'before'
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${fullLabel}: ${stateText}`}
+      className={cn(
+        'relative flex h-20 w-full flex-col justify-between overflow-hidden rounded-lg border p-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        state === 'paid' && 'border-success/40 bg-success/5 hover:bg-success/10',
+        state === 'due' && 'border-2 border-dashed border-warning/50 bg-warning-soft/40 hover:bg-warning-soft',
+        quiet && 'bg-muted/30 text-muted-foreground hover:bg-muted/60',
+      )}
+    >
+      <span className="relative flex items-center justify-between gap-1">
+        <span className="text-sm font-semibold">{label}</span>
+        {state === 'paid' && (
+          <span className="grid size-5 place-items-center rounded-full bg-success text-white" aria-hidden="true">
+            <Check className="size-3.5" strokeWidth={3} />
+          </span>
+        )}
+        {state === 'due' && <Plus className="size-4 text-warning" aria-hidden="true" />}
+      </span>
+      <span className="relative flex items-center justify-between gap-1 text-xs tabular">
+        <span className="truncate">
+          {state === 'paid' ? (receipt?.amount != null ? formatMoney(receipt.amount) : '') : state === 'due' ? t('rentAddShort') : ''}
+        </span>
+        {state === 'paid' &&
+          (receipt?.file ? (
+            <Paperclip className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <span className="shrink-0 text-muted-foreground">{t('rentNoCopyShort')}</span>
+          ))}
+      </span>
+    </button>
+  )
+}

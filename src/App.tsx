@@ -1,4 +1,4 @@
-import { ChartColumn, Cloud, Coins, ExternalLink, ShieldCheck, Smartphone, WifiOff, X, Zap } from 'lucide-react'
+import { ChartColumn, Cloud, Coins, ExternalLink, House, ShieldCheck, Smartphone, WifiOff, X, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AccountsCard } from './components/AccountsCard'
 import { AuthDialog } from './components/AuthDialog'
@@ -8,6 +8,7 @@ import { Header } from './components/Header'
 import { GoldCard } from './components/GoldCard'
 import { HistoryCard } from './components/HistoryCard'
 import { ReminderCard } from './components/ReminderCard'
+import { RentCard } from './components/RentCard'
 import { useToast } from './components/Toast'
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert'
 import { Button } from './components/ui/button'
@@ -25,7 +26,7 @@ import { deleteCloud } from './lib/storage'
 
 const BANNER_KEY = 'dpdc-bill-check:sync-banner-dismissed'
 
-const TABS = ['check', 'history', 'gold'] as const
+const TABS = ['check', 'history', 'gold', 'rent'] as const
 type Tab = (typeof TABS)[number]
 /** The open tab lives in the URL hash, so reloads and shared links keep it; #check is also the skip-link target. */
 const tabFromHash = (): Tab => {
@@ -136,6 +137,9 @@ export default function App() {
               <TabsTrigger value="gold">
                 <Coins /> {t('tabGold')}
               </TabsTrigger>
+              <TabsTrigger value="rent">
+                <House /> {t('tabRent')}
+              </TabsTrigger>
             </TabsList>
           </div>
 
@@ -200,6 +204,12 @@ export default function App() {
           <TabsContent value="gold">
             <div className="mx-auto max-w-2xl">
               <GoldCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="rent">
+            <div className="mx-auto max-w-3xl">
+              <RentCard />
             </div>
           </TabsContent>
         </Tabs>
