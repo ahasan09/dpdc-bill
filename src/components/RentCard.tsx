@@ -241,86 +241,89 @@ export function RentCard() {
         </button>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <dl className="grid grid-cols-2 content-start gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-sm tabular">
-              <div>
-                <dt className="text-xs text-muted-foreground">{t('rentMonthly')}</dt>
-                <dd className="text-lg font-semibold">{home.monthlyRent != null ? formatMoney(home.monthlyRent) : '—'}</dd>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
+            <div className="grid grid-cols-1 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-1">
+                <dl className="grid grid-cols-2 content-start gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-sm tabular">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('rentMonthly')}</dt>
+                    <dd className="text-lg font-semibold">{home.monthlyRent != null ? formatMoney(home.monthlyRent) : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('rentAdvance')}</dt>
+                    <dd className="text-lg font-semibold">{home.advance != null ? formatMoney(home.advance) : '—'}</dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="sr-only">{t('rentStart')}</dt>
+                    <dd className="text-xs text-muted-foreground">
+                      {home.startDate ? t('rentSince', { date: formatDate(home.startDate) }) : t('rentNoStart')}
+                    </dd>
+                  </div>
+                </dl>
+                <AdvanceTile
+                  file={home.advanceFile}
+                  paidOn={home.advancePaidOn}
+                  onOpen={() => setOpen({ kind: 'advance' })}
+                />
               </div>
-              <div>
-                <dt className="text-xs text-muted-foreground">{t('rentAdvance')}</dt>
-                <dd className="text-lg font-semibold">{home.advance != null ? formatMoney(home.advance) : '—'}</dd>
-              </div>
-              <div className="col-span-2">
-                <dt className="sr-only">{t('rentStart')}</dt>
-                <dd className="text-xs text-muted-foreground">
-                  {home.startDate ? t('rentSince', { date: formatDate(home.startDate) }) : t('rentNoStart')}
-                </dd>
-              </div>
-            </dl>
-            <AdvanceTile
-              file={home.advanceFile}
-              paidOn={home.advancePaidOn}
-              onOpen={() => setOpen({ kind: 'advance' })}
-            />
-          </div>
-
-          <section className="grid gap-3" aria-labelledby="rent-year-title">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('rentPrevYear')}
-                  disabled={year === years[0]}
-                  onClick={() => setPickedYear(year - 1)}
-                >
-                  <ChevronLeft />
-                </Button>
-                <h3 id="rent-year-title" className="min-w-14 text-center text-base font-semibold tabular">
-                  {formatNumber(year)}
-                </h3>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('rentNextYear')}
-                  disabled={year === years[years.length - 1]}
-                  onClick={() => setPickedYear(year + 1)}
-                >
-                  <ChevronRight />
-                </Button>
-              </div>
-              <p className="text-sm tabular" role="status">
-                <span className="font-semibold">{t('rentYearSummary', { paid: summary.paid, due: summary.due })}</span>
-                {summary.total > 0 && <span className="text-muted-foreground"> · {formatMoney(summary.total)}</span>}
-                {summary.missing > 0 && <span className="text-warning"> · {t('rentMissing', { count: summary.missing })}</span>}
+              <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                <span>
+                  {t('rentDeviceOnly')}{' '}
+                  <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={onExport}>
+                    {t('rentExport')}
+                  </button>
+                </span>
               </p>
             </div>
 
-            <ol className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 md:grid-cols-6">
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
-                <li key={month}>
-                  <MonthTile
-                    label={shortMonth(month)}
-                    fullLabel={formatPeriod(year, month)}
-                    state={monthState(data, year, month, today)}
-                    receipt={receiptFor(data, year, month)}
-                    onOpen={() => setOpen({ kind: 'month', year, month })}
-                  />
-                </li>
-              ))}
-            </ol>
-          </section>
+            <section className="grid gap-3" aria-labelledby="rent-year-title">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('rentPrevYear')}
+                    disabled={year === years[0]}
+                    onClick={() => setPickedYear(year - 1)}
+                  >
+                    <ChevronLeft />
+                  </Button>
+                  <h3 id="rent-year-title" className="min-w-14 text-center text-base font-semibold tabular">
+                    {formatNumber(year)}
+                  </h3>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('rentNextYear')}
+                    disabled={year === years[years.length - 1]}
+                    onClick={() => setPickedYear(year + 1)}
+                  >
+                    <ChevronRight />
+                  </Button>
+                </div>
+                <p className="text-sm tabular" role="status">
+                  <span className="font-semibold">{t('rentYearSummary', { paid: summary.paid, due: summary.due })}</span>
+                  {summary.total > 0 && <span className="text-muted-foreground"> · {formatMoney(summary.total)}</span>}
+                  {summary.missing > 0 && <span className="text-warning"> · {t('rentMissing', { count: summary.missing })}</span>}
+                </p>
+              </div>
 
-          <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-            <span>
-              {t('rentDeviceOnly')}{' '}
-              <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={onExport}>
-                {t('rentExport')}
-              </button>
-            </span>
-          </p>
+              <ol className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 md:grid-cols-6 lg:grid-cols-4">
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
+                  <li key={month}>
+                    <MonthTile
+                      label={shortMonth(month)}
+                      fullLabel={formatPeriod(year, month)}
+                      state={monthState(data, year, month, today)}
+                      receipt={receiptFor(data, year, month)}
+                      onOpen={() => setOpen({ kind: 'month', year, month })}
+                    />
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
         </>
       )}
 

@@ -106,6 +106,8 @@
   html {
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
+    /* Keep room for the scrollbar so switching between short and long tabs doesn't shift the page sideways. */
+    scrollbar-gutter: stable;
   }
   body {
     @apply min-h-dvh bg-background font-sans text-foreground antialiased;

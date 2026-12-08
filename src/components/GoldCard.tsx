@@ -45,28 +45,30 @@ export function GoldCard() {
       {gold === 'error' ? (
         <p className="text-sm text-muted-foreground">{t('goldError')}</p>
       ) : (
-        <>
-          <dl className="grid grid-cols-2 gap-3">
-            {(loaded?.prices ?? [{ karat: 22 }, { karat: 21 }]).map((p) => (
-              <div key={p.karat} className="rounded-lg border bg-linear-to-br from-gold-soft/70 to-transparent p-3.5">
-                <dt className="text-xs font-semibold tracking-wide text-gold uppercase">
-                  {t('goldKarat', { karat: formatNumber(p.karat) })}
-                </dt>
-                <dd className="mt-1 flex items-baseline gap-1.5 text-xl font-semibold tabular sm:text-2xl">
-                  {'perVori' in p ? formatMoney(p.perVori) : <Skeleton className="h-7 w-28" />}
-                  <span className="text-xs font-normal text-muted-foreground">{t('goldPerVori')}</span>
-                </dd>
-                <dd className="mt-0.5 min-h-4 text-xs text-muted-foreground tabular">
-                  {'perGram' in p ? t('goldPerGram', { price: formatMoney(p.perGram) }) : ''}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="min-h-4 text-xs text-muted-foreground">
-            {loaded ? t('goldSince', { date: formatDate(loaded.since.slice(0, 10)) }) : ''}
-          </p>
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] lg:items-start">
+          <div className="grid grid-cols-1 gap-3">
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+              {(loaded?.prices ?? [{ karat: 22 }, { karat: 21 }]).map((p) => (
+                <div key={p.karat} className="rounded-lg border bg-linear-to-br from-gold-soft/70 to-transparent p-3.5">
+                  <dt className="text-xs font-semibold tracking-wide text-gold uppercase">
+                    {t('goldKarat', { karat: formatNumber(p.karat) })}
+                  </dt>
+                  <dd className="mt-1 flex items-baseline gap-1.5 text-xl font-semibold tabular sm:text-2xl">
+                    {'perVori' in p ? formatMoney(p.perVori) : <Skeleton className="h-7 w-28" />}
+                    <span className="text-xs font-normal text-muted-foreground">{t('goldPerVori')}</span>
+                  </dd>
+                  <dd className="mt-0.5 min-h-4 text-xs text-muted-foreground tabular">
+                    {'perGram' in p ? t('goldPerGram', { price: formatMoney(p.perGram) }) : ''}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="min-h-4 text-xs text-muted-foreground">
+              {loaded ? t('goldSince', { date: formatDate(loaded.since.slice(0, 10)) }) : ''}
+            </p>
+          </div>
           {loaded && <GoldChart history={loaded.history} karats={loaded.prices.map((p) => p.karat)} />}
-        </>
+        </div>
       )}
     </Card>
   )

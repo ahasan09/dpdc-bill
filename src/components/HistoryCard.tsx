@@ -33,7 +33,7 @@ export function HistoryCard({ data, update }: { data: UserData; update: (fn: (d:
       </CardHeader>
 
       {data.history.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{t('noHistory')}</p>
+        <p className="rounded-lg border border-dashed px-4 py-4 text-center text-sm text-muted-foreground">{t('noHistory')}</p>
       ) : (
         <ul className="-mx-2 grid grid-cols-1">
           {[...data.history]

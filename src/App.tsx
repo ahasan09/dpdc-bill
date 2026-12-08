@@ -127,7 +127,7 @@ export default function App() {
         </div>
       )}
 
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-6 pb-10 outline-none sm:pt-8">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-4 pb-6 outline-none sm:pt-5">
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
 
@@ -208,13 +208,13 @@ export default function App() {
           </TabsContent>
 
           <TabsContent value="gold">
-            <div className="mx-auto max-w-2xl">
+            <div className="mx-auto max-w-5xl">
               <GoldCard />
             </div>
           </TabsContent>
 
           <TabsContent value="rent">
-            <div className="mx-auto max-w-3xl">
+            <div className="mx-auto max-w-5xl">
               <RentCard />
             </div>
           </TabsContent>
@@ -222,34 +222,37 @@ export default function App() {
       </main>
 
       <footer className="border-t">
-        <div className="mx-auto grid grid-cols-1 max-w-6xl gap-1.5 px-4 py-6 text-center text-xs text-muted-foreground">
-          <p className="flex items-center justify-center gap-1.5">
-            {auth.state.status === 'signedIn' ? <Cloud className="size-3.5" /> : <Smartphone className="size-3.5" />}
-            {auth.state.status === 'signedIn'
-              ? t('syncedAs', { name: auth.state.user.displayName || auth.state.user.email || '' })
-              : auth.state.status === 'unavailable'
-                ? t('authUnavailable')
-                : t('deviceOnly')}
-          </p>
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-1 px-4 py-3.5 text-center text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <p className="flex items-center justify-center gap-1.5">
+              {auth.state.status === 'signedIn' ? <Cloud className="size-3.5" /> : <Smartphone className="size-3.5" />}
+              {auth.state.status === 'signedIn'
+                ? t('syncedAs', { name: auth.state.user.displayName || auth.state.user.email || '' })
+                : auth.state.status === 'unavailable'
+                  ? t('authUnavailable')
+                  : t('deviceOnly')}
+            </p>
+            <span aria-hidden="true" className="max-sm:hidden">·</span>
+            <nav aria-label={t('officialSites')} className="flex items-center justify-center gap-3">
+              {[
+                ['DPDC', DPDC_HOME_URL],
+                ['BAJUS', BAJUS_URL],
+              ].map(([name, href], i) => (
+                <span key={name} className="flex items-center gap-3">
+                  {i > 0 && <span aria-hidden="true">·</span>}
+                  <a
+                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {name} <ExternalLink className="size-3.5" />
+                  </a>
+                </span>
+              ))}
+            </nav>
+          </div>
           <p>{t('footerDisclaimer')}</p>
-          <nav aria-label={t('officialSites')} className="flex items-center justify-center gap-3">
-            {[
-              ['DPDC', DPDC_HOME_URL],
-              ['BAJUS', BAJUS_URL],
-            ].map(([name, href], i) => (
-              <span key={name} className="flex items-center gap-3">
-                {i > 0 && <span aria-hidden="true">·</span>}
-                <a
-                  className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {name} <ExternalLink className="size-3.5" />
-                </a>
-              </span>
-            ))}
-          </nav>
         </div>
       </footer>
 
