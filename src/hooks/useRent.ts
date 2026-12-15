@@ -61,11 +61,16 @@ export function useRent() {
     a.download = backupFileName()
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }, [])
+    // Remember when, so the Rent tab can say how old the last backup is.
+    await update((d) => ({ ...d, lastBackupAt: Date.now() })).catch(() => {})
+  }, [update])
 
   /** Throws BackupError for a file that isn't a backup. */
   const importBackup = useCallback(async (file: File) => {
-    const { data: next, files } = readBackup(new Uint8Array(await file.arrayBuffer()))
+    const read = readBackup(new Uint8Array(await file.arrayBuffer()))
+    // What is on the device now matches a backup file the user has.
+    const next = { ...read.data, lastBackupAt: Date.now() }
+    const files = read.files
     await replaceAll(next, files)
     latest.current = next
     setData(next)

@@ -1,15 +1,37 @@
-import { Check, ChevronLeft, ChevronRight, Download, Ellipsis, FileStack, FileText, House, Paperclip, Pencil, Plus, ShieldCheck, Upload } from 'lucide-react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Ellipsis,
+  FileStack,
+  FileText,
+  House,
+  Paperclip,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  TriangleAlert,
+  Upload,
+} from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useFileUrl, useRent } from '../hooks/useRent'
 import { useI18n } from '../lib/i18n'
 import {
+  amountGap,
+  backupIsStale,
+  daysUntil,
+  dueDate,
+  EMPTY_HOME,
   monthState,
   receiptFor,
+  receiptMonths,
   removeReceipt,
+  rentBreakdown,
+  rentFor,
   rentYears,
   upsertReceipt,
   yearSummary,
-  type RentHome,
   type RentReceipt,
   type StoredFile,
 } from '../lib/rent'
@@ -24,21 +46,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Skeleton } from './ui/skeleton'
 import { cn } from '@/lib/utils'
 
-const EMPTY_HOME: RentHome = {
-  name: '',
-  monthlyRent: null,
-  startDate: null,
-  advance: null,
-  advancePaidOn: null,
-  advanceNote: '',
-  advanceFile: null,
-}
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' })
+const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd', other: 'th' }
+/** 10 → "10th" */
+const ordinal = (n: number) => `${n}${SUFFIX[ORDINALS.select(n)] ?? 'th'}`
 
 type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'month'; year: number; month: number } | null
 
 /** House rent: the home, its advance copy, and a receipt for each month. Stored only on this device. */
 export function RentCard() {
-  const { t, formatMoney, formatDate, formatNumber, formatPeriod, shortMonth } = useI18n()
+  const { t, lang, formatMoney, formatDate, formatNumber, formatPeriod, shortMonth, relativeTime } = useI18n()
   const toast = useToast()
   const { data, status, update, addFile, addImage, exportBackup, importBackup } = useRent()
   const today = todayIso()
@@ -51,8 +68,12 @@ export function RentCard() {
   const [pdf, setPdf] = useState<File | null>(null)
 
   const home = data.home
+  const split = home ? rentBreakdown(home) : null
   const summary = yearSummary(data, year, today)
   const openReceipt = open?.kind === 'month' ? receiptFor(data, open.year, open.month) : undefined
+  const openRent = open?.kind === 'month' && home ? rentFor(home, open.year, open.month).monthlyRent : null
+  const [openedAt] = useState(() => Date.now())
+  const backupStale = backupIsStale(data, openedAt)
 
   /** Runs a storage write and reports failure; returns whether it worked. */
   async function save(fn: Parameters<typeof update>[0], message?: string) {
@@ -119,7 +140,7 @@ export function RentCard() {
             id: existing?.id ?? newId(),
             year: page.month.year,
             month: page.month.month,
-            amount: existing ? existing.amount : (acc.home?.monthlyRent ?? null),
+            amount: existing ? existing.amount : acc.home ? rentFor(acc.home, page.month.year, page.month.month).monthlyRent : null,
             paidOn: existing?.paidOn ?? null,
             note: existing?.note ?? '',
             file,
@@ -253,12 +274,35 @@ export function RentCard() {
                     <dt className="text-xs text-muted-foreground">{t('rentAdvance')}</dt>
                     <dd className="text-lg font-semibold">{home.advance != null ? formatMoney(home.advance) : '—'}</dd>
                   </div>
+                  {split && (
+                    <div className="col-span-2">
+                      <dt className="sr-only">{t('rentServiceCharge')}</dt>
+                      <dd className="text-xs text-muted-foreground">
+                        {t('rentSplit', { rent: formatMoney(split.rent), service: formatMoney(split.service) })}
+                      </dd>
+                    </div>
+                  )}
                   <div className="col-span-2">
                     <dt className="sr-only">{t('rentStart')}</dt>
                     <dd className="text-xs text-muted-foreground">
                       {home.startDate ? t('rentSince', { date: formatDate(home.startDate) }) : t('rentNoStart')}
                     </dd>
                   </div>
+                  <div className="col-span-2">
+                    <dt className="sr-only">{t('rentDueDay')}</dt>
+                    <dd className="text-xs text-muted-foreground">
+                      {t('rentDueBy', { day: lang === 'en' ? ordinal(home.dueDay) : formatNumber(home.dueDay) })}
+                      {home.noticeMonths != null && ` · ${t('rentNoticeLine', { count: home.noticeMonths })}`}
+                    </dd>
+                  </div>
+                  {home.terms && (
+                    <div className="col-span-2">
+                      <dt className="sr-only">{t('rentTerms')}</dt>
+                      <dd className="truncate text-xs text-muted-foreground" title={home.terms}>
+                        {home.terms}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
                 <AdvanceTile
                   file={home.advanceFile}
@@ -267,9 +311,15 @@ export function RentCard() {
                 />
               </div>
               <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-                <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                {backupStale ? (
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                )}
                 <span>
-                  {t('rentDeviceOnly')}{' '}
+                  {data.lastBackupAt == null
+                    ? t('rentDeviceOnly')
+                    : t(backupStale ? 'rentBackupOld' : 'rentBackupRecent', { when: relativeTime(data.lastBackupAt) })}{' '}
                   <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={onExport}>
                     {t('rentExport')}
                   </button>
@@ -305,22 +355,28 @@ export function RentCard() {
                 <p className="text-sm tabular" role="status">
                   <span className="font-semibold">{t('rentYearSummary', { paid: summary.paid, due: summary.due })}</span>
                   {summary.total > 0 && <span className="text-muted-foreground"> · {formatMoney(summary.total)}</span>}
-                  {summary.missing > 0 && <span className="text-warning"> · {t('rentMissing', { count: summary.missing })}</span>}
+                  {summary.missing > 0 && <span className="text-destructive"> · {t('rentMissing', { count: summary.missing })}</span>}
+                  {summary.odd > 0 && <span className="text-warning"> · {t('rentOdd', { count: summary.odd })}</span>}
                 </p>
               </div>
 
               <ol className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-4 md:grid-cols-6 lg:grid-cols-4">
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
-                  <li key={month}>
-                    <MonthTile
-                      label={shortMonth(month)}
-                      fullLabel={formatPeriod(year, month)}
-                      state={monthState(data, year, month, today)}
-                      receipt={receiptFor(data, year, month)}
-                      onOpen={() => setOpen({ kind: 'month', year, month })}
-                    />
-                  </li>
-                ))}
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => {
+                  const receipt = receiptFor(data, year, month)
+                  return (
+                    <li key={month}>
+                      <MonthTile
+                        label={shortMonth(month)}
+                        fullLabel={formatPeriod(year, month)}
+                        state={monthState(data, year, month, today)}
+                        receipt={receipt}
+                        gap={receipt ? amountGap(data, receipt) : null}
+                        dueIn={daysUntil(dueDate(home.dueDay, year, month), today)}
+                        onOpen={() => setOpen({ kind: 'month', year, month })}
+                      />
+                    </li>
+                  )
+                })}
               </ol>
             </section>
           </div>
@@ -329,7 +385,7 @@ export function RentCard() {
 
       <RentPdfDialog file={pdf} data={data} onClose={() => setPdf(null)} onSave={savePages} />
 
-      <HomeDialog open={open?.kind === 'home'} home={home} onClose={() => setOpen(null)} onSave={saveHome} />
+      <HomeDialog open={open?.kind === 'home'} home={home} months={receiptMonths(data, today)} onClose={() => setOpen(null)} onSave={saveHome} />
 
       <DocumentDialog
         open={open?.kind === 'advance'}
@@ -351,7 +407,8 @@ export function RentCard() {
         title={t('rentReceiptTitle')}
         subtitle={open?.kind === 'month' ? formatPeriod(open.year, open.month) : undefined}
         initial={openReceipt ? { amount: openReceipt.amount, paidOn: openReceipt.paidOn, note: openReceipt.note, file: openReceipt.file } : null}
-        defaultAmount={home?.monthlyRent ?? null}
+        defaultAmount={openRent}
+        expectedAmount={openRent}
         downloadAs={open?.kind === 'month' ? open : undefined}
         onClose={() => setOpen(null)}
         onSave={(v) => (open?.kind === 'month' ? saveMonth(open.year, open.month, v) : Promise.resolve())}
@@ -406,18 +463,27 @@ function MonthTile({
   fullLabel,
   state,
   receipt,
+  gap,
+  dueIn,
   onOpen,
 }: {
   label: string
   fullLabel: string
   state: ReturnType<typeof monthState>
   receipt: RentReceipt | undefined
+  /** How far the receipt is from that month's rent; null or 0 when there is nothing to point out. */
+  gap: number | null
+  /** Days until this month's rent is due. */
+  dueIn: number
   onOpen: () => void
 }) {
   const { t, formatMoney } = useI18n()
+  const dueText = dueIn === 0 ? t('rentDueToday') : dueIn === 1 ? t('rentDueTomorrow') : t('rentDueIn', { count: dueIn })
+  const gapText = gap ? t(gap < 0 ? 'rentGapShort' : 'rentGapOver', { gap: formatMoney(Math.abs(gap)) }) : ''
   const stateText = {
-    paid: t('rentMonthPaid'),
-    due: t('rentMonthDue'),
+    paid: gapText ? `${t('rentMonthPaid')}, ${gapText}` : t('rentMonthPaid'),
+    due: `${t('rentMonthDue')}, ${dueText}`,
+    overdue: t('rentMonthOverdue'),
     upcoming: t('rentMonthUpcoming'),
     before: t('rentMonthBefore'),
   }[state]
@@ -432,6 +498,7 @@ function MonthTile({
         'relative flex h-20 w-full flex-col justify-between overflow-hidden rounded-lg border p-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
         state === 'paid' && 'border-success/40 bg-success/5 hover:bg-success/10',
         state === 'due' && 'border-2 border-dashed border-warning/50 bg-warning-soft/40 hover:bg-warning-soft',
+        state === 'overdue' && 'border-2 border-dashed border-destructive/50 bg-destructive/5 hover:bg-destructive/10',
         quiet && 'bg-muted/30 text-muted-foreground hover:bg-muted/60',
       )}
     >
@@ -443,10 +510,22 @@ function MonthTile({
           </span>
         )}
         {state === 'due' && <Plus className="size-4 text-warning" aria-hidden="true" />}
+        {state === 'overdue' && <Plus className="size-4 text-destructive" aria-hidden="true" />}
       </span>
       <span className="relative flex items-center justify-between gap-1 text-xs tabular">
-        <span className="truncate">
-          {state === 'paid' ? (receipt?.amount != null ? formatMoney(receipt.amount) : '') : state === 'due' ? t('rentAddShort') : ''}
+        <span
+          className={cn('truncate', gapText && 'font-medium text-warning', state === 'overdue' && 'font-medium text-destructive')}
+          title={gapText || undefined}
+        >
+          {state === 'paid'
+            ? receipt?.amount != null
+              ? formatMoney(receipt.amount)
+              : ''
+            : state === 'due'
+              ? dueText
+              : state === 'overdue'
+                ? t('rentOverdueShort')
+                : ''}
         </span>
         {state === 'paid' &&
           (receipt?.file ? (

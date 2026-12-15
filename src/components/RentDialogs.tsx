@@ -2,7 +2,17 @@ import { Camera, Download, ExternalLink, FileText, ImagePlus, LoaderCircle, X } 
 import { useId, useRef, useState } from 'react'
 import { useFileUrl } from '../hooks/useRent'
 import { useI18n } from '../lib/i18n'
-import { friendlyName, type RentHome, type RentReceipt, type StoredFile } from '../lib/rent'
+import {
+  changeRent,
+  DEFAULT_DUE_DAY,
+  EMPTY_HOME,
+  friendlyName,
+  monthKey,
+  type RentHome,
+  type RentReceipt,
+  type StoredFile,
+  type YearMonth,
+} from '../lib/rent'
 import { ReceiptFileError } from '../lib/receiptFile'
 import { todayIso } from '../lib/userData'
 import { Dialog } from './Dialog'
@@ -11,6 +21,7 @@ import { DialogFooter } from './ui/dialog'
 import { Field, FieldMessage } from './ui/field'
 import { Input } from './ui/input'
 import { Label } from './ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 
 const toNumber = (s: string) => {
   const n = Number(s.replace(/[,\s]/g, ''))
@@ -20,45 +31,95 @@ const fromNumber = (n: number | null) => (n == null ? '' : String(n))
 
 /* ---------- Home details ---------- */
 
-export type HomeDetails = Pick<RentHome, 'name' | 'monthlyRent' | 'startDate'>
+export type HomeDetails = Pick<
+  RentHome,
+  'name' | 'monthlyRent' | 'serviceCharge' | 'pastRents' | 'startDate' | 'dueDay' | 'noticeMonths' | 'terms'
+>
+
+/** "Every month" in the picker for when a new rent starts: the old figure was simply wrong. */
+const EVERY_MONTH = 'all'
 
 export function HomeDialog({
   open,
   home,
+  months,
   onClose,
   onSave,
 }: {
   open: boolean
   home: RentHome | null
+  /** Months a new rent can start from, oldest first. */
+  months: YearMonth[]
   onClose: () => void
   onSave: (details: HomeDetails) => Promise<void>
 }) {
   const { t } = useI18n()
   return (
     <Dialog open={open} onClose={onClose} title={home ? t('rentEditHome') : t('rentSetUp')} subtitle={t('rentHomeHint')}>
-      {open && <HomeForm home={home} onClose={onClose} onSave={onSave} />}
+      {open && <HomeForm home={home} months={months} onClose={onClose} onSave={onSave} />}
     </Dialog>
   )
 }
 
-function HomeForm({ home, onClose, onSave }: { home: RentHome | null; onClose: () => void; onSave: (d: HomeDetails) => Promise<void> }) {
-  const { t } = useI18n()
+function HomeForm({
+  home,
+  months,
+  onClose,
+  onSave,
+}: {
+  home: RentHome | null
+  months: YearMonth[]
+  onClose: () => void
+  onSave: (d: HomeDetails) => Promise<void>
+}) {
+  const { t, formatMoney, formatNumber, formatPeriod } = useI18n()
   const id = useId()
   const [name, setName] = useState(home?.name ?? '')
   const [rent, setRent] = useState(fromNumber(home?.monthlyRent ?? null))
+  const [service, setService] = useState(fromNumber(home?.serviceCharge ?? null))
+  const [pastRents, setPastRents] = useState(home?.pastRents ?? [])
+  const lastMonth = months.at(-1)
+  const [from, setFrom] = useState(lastMonth ? monthKey(lastMonth) : EVERY_MONTH)
   const [start, setStart] = useState(home?.startDate ?? '')
+  const [dueDay, setDueDay] = useState(home?.dueDay ?? DEFAULT_DUE_DAY)
+  const [notice, setNotice] = useState(fromNumber(home?.noticeMonths ?? null))
+  const [terms, setTerms] = useState(home?.terms ?? '')
   const [saving, setSaving] = useState(false)
-  const rentInvalid = rent.trim() !== '' && toNumber(rent) === null
+
+  const rentAmount = toNumber(rent)
+  const rentInvalid = rent.trim() !== '' && rentAmount === null
+  const serviceAmount = toNumber(service)
+  // The service charge is a part of the monthly rent, so it can't be more than it.
+  const serviceInvalid = service.trim() !== '' && (serviceAmount === null || serviceAmount > (rentAmount ?? 0))
+  const noticeAmount = toNumber(notice)
+  const noticeInvalid = notice.trim() !== '' && (noticeAmount === null || !Number.isInteger(noticeAmount) || noticeAmount > 24)
+  // A different rent on a home that already had one: ask which month it starts with.
+  const oldRent = home?.monthlyRent ?? null
+  const rentChanged = oldRent !== null && rentAmount !== null && rentAmount !== oldRent
+  const invalid = rentInvalid || serviceInvalid || noticeInvalid
 
   return (
     <form
       className="grid grid-cols-1 gap-4"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (rentInvalid) return
+        if (invalid) return
+        const next = { monthlyRent: rentAmount, serviceCharge: serviceAmount || null }
+        const base = { ...(home ?? EMPTY_HOME), pastRents }
+        const fromMonth = rentChanged && from !== EVERY_MONTH ? months.find((m) => monthKey(m) === from) : undefined
+        const withRent = fromMonth ? changeRent(base, fromMonth, next) : { ...base, ...next }
         setSaving(true)
         try {
-          await onSave({ name: name.trim(), monthlyRent: toNumber(rent), startDate: start || null })
+          await onSave({
+            name: name.trim(),
+            monthlyRent: withRent.monthlyRent,
+            serviceCharge: withRent.serviceCharge,
+            pastRents: withRent.pastRents,
+            startDate: start || null,
+            dueDay,
+            noticeMonths: noticeAmount,
+            terms: terms.trim(),
+          })
         } finally {
           setSaving(false)
         }
@@ -68,29 +129,134 @@ function HomeForm({ home, onClose, onSave }: { home: RentHome | null; onClose: (
         <Label htmlFor={`${id}-name`}>{t('rentHomeName')}</Label>
         <Input id={`${id}-name`} value={name} maxLength={80} placeholder={t('rentHomeNamePlaceholder')} onChange={(e) => setName(e.target.value)} />
       </Field>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor={`${id}-rent`}>{t('rentMonthly')}</Label>
+            <Input
+              id={`${id}-rent`}
+              inputMode="decimal"
+              value={rent}
+              placeholder="25000"
+              aria-invalid={rentInvalid}
+              onChange={(e) => setRent(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <Label htmlFor={`${id}-service`}>{t('rentServiceCharge')}</Label>
+            <Input
+              id={`${id}-service`}
+              inputMode="decimal"
+              value={service}
+              placeholder="0"
+              aria-invalid={serviceInvalid}
+              aria-describedby={`${id}-service-hint`}
+              onChange={(e) => setService(e.target.value)}
+            />
+          </Field>
+        </div>
+        <FieldMessage id={`${id}-service-hint`} tone={serviceInvalid ? 'error' : 'hint'}>
+          {t(serviceInvalid ? 'rentServiceTooBig' : 'rentServiceHint')}
+        </FieldMessage>
+      </div>
+      {rentChanged && (
         <Field>
-          <Label htmlFor={`${id}-rent`}>{t('rentMonthly')}</Label>
-          <Input
-            id={`${id}-rent`}
-            inputMode="decimal"
-            value={rent}
-            placeholder="25000"
-            aria-invalid={rentInvalid}
-            onChange={(e) => setRent(e.target.value)}
-          />
+          <Label htmlFor={`${id}-from`}>{t('rentChangeFrom')}</Label>
+          <Select value={from} onValueChange={setFrom}>
+            <SelectTrigger id={`${id}-from`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {months
+                .slice()
+                .reverse()
+                .map((m) => (
+                  <SelectItem key={monthKey(m)} value={monthKey(m)}>
+                    {formatPeriod(m.year, m.month)}
+                  </SelectItem>
+                ))}
+              <SelectItem value={EVERY_MONTH}>{t('rentChangeEvery')}</SelectItem>
+            </SelectContent>
+          </Select>
+          <FieldMessage>
+            {from === EVERY_MONTH ? t('rentChangeEveryHint') : t('rentChangeFromHint', { rent: formatMoney(oldRent) })}
+          </FieldMessage>
         </Field>
+      )}
+      {pastRents.length > 0 && (
+        <div className="grid grid-cols-1 gap-1.5">
+          <span className="text-sm font-medium">{t('rentPast')}</span>
+          <ul className="grid grid-cols-1 gap-1">
+            {pastRents.map((p) => (
+              <li key={monthKey(p.until)} className="flex items-center justify-between gap-2 rounded-md border px-3 py-1 text-sm tabular">
+                <span>{t('rentPastUntil', { rent: formatMoney(p.monthlyRent), month: formatPeriod(p.until.year, p.until.month) })}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={t('rentPastRemove', { month: formatPeriod(p.until.year, p.until.month) })}
+                  onClick={() => setPastRents((cur) => cur.filter((x) => x !== p))}
+                >
+                  <X />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-2">
         <Field>
           <Label htmlFor={`${id}-start`}>{t('rentStart')}</Label>
           <Input id={`${id}-start`} type="date" value={start} max={todayIso()} onChange={(e) => setStart(e.target.value)} />
         </Field>
+        <FieldMessage>{t('rentStartHint')}</FieldMessage>
       </div>
-      <FieldMessage>{t('rentStartHint')}</FieldMessage>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field>
+          <Label htmlFor={`${id}-due`}>{t('rentDueDay')}</Label>
+          <Select value={String(dueDay)} onValueChange={(v) => setDueDay(Number(v))}>
+            <SelectTrigger id={`${id}-due`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                <SelectItem key={d} value={String(d)}>
+                  {formatNumber(d)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <Label htmlFor={`${id}-notice`}>{t('rentNotice')}</Label>
+          <Input
+            id={`${id}-notice`}
+            inputMode="numeric"
+            value={notice}
+            placeholder="2"
+            aria-invalid={noticeInvalid}
+            onChange={(e) => setNotice(e.target.value)}
+          />
+        </Field>
+      </div>
+      <Field>
+        <Label htmlFor={`${id}-terms`}>{t('rentTerms')}</Label>
+        <textarea
+          id={`${id}-terms`}
+          value={terms}
+          rows={3}
+          maxLength={1000}
+          placeholder={t('rentTermsPlaceholder')}
+          className="w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm"
+          onChange={(e) => setTerms(e.target.value)}
+        />
+      </Field>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button type="submit" disabled={saving || rentInvalid}>
+        <Button type="submit" disabled={saving || invalid}>
           {t('save')}
         </Button>
       </DialogFooter>
@@ -113,6 +279,7 @@ export function DocumentDialog({
   subtitle,
   initial,
   defaultAmount,
+  expectedAmount,
   downloadAs,
   onClose,
   onSave,
@@ -124,6 +291,8 @@ export function DocumentDialog({
   subtitle?: string
   initial: DocValues | null
   defaultAmount: number | null
+  /** The rent for this month, to point out an amount that differs; omitted for the advance. */
+  expectedAmount?: number | null
   /** Month for receipts, so a download is named rent-2026-01.jpg; omitted for the advance. */
   downloadAs?: Pick<RentReceipt, 'year' | 'month'>
   onClose: () => void
@@ -137,6 +306,7 @@ export function DocumentDialog({
         <DocumentForm
           initial={initial}
           defaultAmount={defaultAmount}
+          expectedAmount={expectedAmount}
           downloadAs={downloadAs}
           onClose={onClose}
           onSave={onSave}
@@ -151,6 +321,7 @@ export function DocumentDialog({
 function DocumentForm({
   initial,
   defaultAmount,
+  expectedAmount,
   downloadAs,
   onClose,
   onSave,
@@ -159,13 +330,14 @@ function DocumentForm({
 }: {
   initial: DocValues | null
   defaultAmount: number | null
+  expectedAmount?: number | null
   downloadAs?: Pick<RentReceipt, 'year' | 'month'>
   onClose: () => void
   onSave: (values: DocValues) => Promise<void>
   onDelete?: () => Promise<void>
   addFile: (file: File) => Promise<StoredFile>
 }) {
-  const { t } = useI18n()
+  const { t, formatMoney } = useI18n()
   const id = useId()
   const today = todayIso()
   const [file, setFile] = useState<StoredFile | null>(initial?.file ?? null)
@@ -176,6 +348,8 @@ function DocumentForm({
   const [fileError, setFileError] = useState<string | null>(null)
   const amountInvalid = amount.trim() !== '' && toNumber(amount) === null
   const dateInvalid = paidOn !== '' && paidOn > today
+  const entered = toNumber(amount)
+  const gap = entered !== null && expectedAmount != null ? entered - expectedAmount : 0
 
   async function pick(list: FileList | null) {
     const picked = list?.[0]
@@ -238,6 +412,11 @@ function DocumentForm({
           />
         </Field>
       </div>
+      {gap !== 0 && expectedAmount != null && (
+        <FieldMessage tone="warn" className="-mt-2" role="status">
+          {t(gap < 0 ? 'rentAmountShort' : 'rentAmountOver', { gap: formatMoney(Math.abs(gap)), rent: formatMoney(expectedAmount) })}
+        </FieldMessage>
+      )}
       <Field>
         <Label htmlFor={`${id}-note`}>{t('rentNote')}</Label>
         <Input id={`${id}-note`} value={note} maxLength={500} placeholder={t('rentNotePlaceholder')} onChange={(e) => setNote(e.target.value)} />

@@ -12,12 +12,32 @@ export interface StoredFile {
   size: number
 }
 
+/** What the rent used to be: it applied up to and including the month `until`. */
+export interface PastRent {
+  until: YearMonth
+  monthlyRent: number
+  serviceCharge: number | null
+}
+
+/** Rent for a month is due by this day of the same month unless the home says otherwise. */
+export const DEFAULT_DUE_DAY = 10
+
 export interface RentHome {
   name: string
-  /** taka a month */
+  /** taka a month: everything paid to the landlord, service charge included */
   monthlyRent: number | null
+  /** the part of monthlyRent that is service charge, taka; null when there is no split */
+  serviceCharge: number | null
+  /** Earlier rents, oldest first; monthlyRent and serviceCharge above are the current ones. */
+  pastRents: PastRent[]
   /** yyyy-mm-dd the tenancy started; months before it aren't due */
   startDate: string | null
+  /** day of the month (1-31) the rent is due by */
+  dueDay: number
+  /** months of notice to give before moving out */
+  noticeMonths: number | null
+  /** anything else agreed with the landlord */
+  terms: string
   /** advance (security deposit), taka */
   advance: number | null
   /** yyyy-mm-dd the advance was paid */
@@ -43,9 +63,29 @@ export interface RentData {
   home: RentHome | null
   /** At most one per month, newest first. */
   receipts: RentReceipt[]
+  /** when a backup was last downloaded (or restored) on this device, ms since epoch */
+  lastBackupAt: number | null
 }
 
-export const EMPTY_RENT: RentData = { version: 1, home: null, receipts: [] }
+export const EMPTY_RENT: RentData = { version: 1, home: null, receipts: [], lastBackupAt: null }
+
+export const EMPTY_HOME: RentHome = {
+  name: '',
+  monthlyRent: null,
+  serviceCharge: null,
+  pastRents: [],
+  startDate: null,
+  dueDay: DEFAULT_DUE_DAY,
+  noticeMonths: null,
+  terms: '',
+  advance: null,
+  advancePaidOn: null,
+  advanceNote: '',
+  advanceFile: null,
+}
+
+/** A backup older than this is worth a nudge. */
+export const BACKUP_STALE_DAYS = 30
 
 /** Receipts are photos or PDFs. */
 export const ACCEPTED_TYPES = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf)$/
@@ -62,12 +102,38 @@ function toFile(v: unknown): StoredFile | null {
   return { id: v.id, name: str(v.name) || 'file', type: v.type, size: typeof v.size === 'number' && v.size >= 0 ? v.size : 0 }
 }
 
+const wholeIn = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null)
+const ymIndex = ({ year, month }: YearMonth) => year * 12 + (month - 1)
+const fromIndex = (i: number): YearMonth => ({ year: Math.floor(i / 12), month: (i % 12) + 1 })
+
+function toPastRents(v: unknown): PastRent[] {
+  const seen = new Set<number>()
+  return (Array.isArray(v) ? v : [])
+    .map((p): PastRent | null => {
+      if (!isObj(p) || !isObj(p.until)) return null
+      const year = wholeIn(p.until.year, 2000, 2100)
+      const month = wholeIn(p.until.month, 1, 12)
+      const monthlyRent = money(p.monthlyRent)
+      if (year === null || month === null || monthlyRent === null) return null
+      return { until: { year, month }, monthlyRent, serviceCharge: money(p.serviceCharge) }
+    })
+    .filter((p): p is PastRent => p !== null)
+    .sort((a, b) => ymIndex(a.until) - ymIndex(b.until))
+    .filter((p) => !seen.has(ymIndex(p.until)) && !!seen.add(ymIndex(p.until)))
+    .slice(-50)
+}
+
 function toHome(v: unknown): RentHome | null {
   if (!isObj(v)) return null
   return {
     name: str(v.name, 80),
     monthlyRent: money(v.monthlyRent),
+    serviceCharge: money(v.serviceCharge),
+    pastRents: toPastRents(v.pastRents),
     startDate: date(v.startDate),
+    dueDay: wholeIn(v.dueDay, 1, 31) ?? DEFAULT_DUE_DAY,
+    noticeMonths: wholeIn(v.noticeMonths, 0, 24),
+    terms: str(v.terms, 1000),
     advance: money(v.advance),
     advancePaidOn: date(v.advancePaidOn),
     advanceNote: str(v.advanceNote, 500),
@@ -92,6 +158,13 @@ function toReceipt(v: unknown): RentReceipt | null {
   }
 }
 
+/** "Rent 30,000 + service charge 4,000" out of a monthly 34,000; null when there is no usable split. */
+export function rentBreakdown(home: Pick<RentHome, 'monthlyRent' | 'serviceCharge'>): { rent: number; service: number } | null {
+  const { monthlyRent: total, serviceCharge: service } = home
+  if (total == null || service == null || service <= 0 || service > total) return null
+  return { rent: total - service, service }
+}
+
 const byMonthDesc = (a: RentReceipt, b: RentReceipt) => b.year - a.year || b.month - a.month
 
 /** Defensive parse of stored or imported rent data. */
@@ -108,7 +181,64 @@ export function sanitizeRentData(raw: unknown): RentData {
       seen.add(key)
       return true
     })
-  return { version: 1, home: toHome(raw.home), receipts }
+  const lastBackupAt = typeof raw.lastBackupAt === 'number' && raw.lastBackupAt > 0 ? raw.lastBackupAt : null
+  return { version: 1, home: toHome(raw.home), receipts, lastBackupAt }
+}
+
+/* ---------- What the rent was in a given month ---------- */
+
+type RentTerms = Pick<RentHome, 'monthlyRent' | 'serviceCharge'>
+
+/** The rent that applied in a month: an earlier rent if one covers it, else the current one. */
+export function rentFor(home: Pick<RentHome, 'monthlyRent' | 'serviceCharge' | 'pastRents'>, year: number, month: number): RentTerms {
+  const at = ymIndex({ year, month })
+  const past = home.pastRents.find((p) => ymIndex(p.until) >= at)
+  return past
+    ? { monthlyRent: past.monthlyRent, serviceCharge: past.serviceCharge }
+    : { monthlyRent: home.monthlyRent, serviceCharge: home.serviceCharge }
+}
+
+/**
+ * The rent changes starting with the month `from`: earlier months keep what they had, and the
+ * rent that was current until now is remembered for the months it still covers.
+ */
+export function changeRent(home: RentHome, from: YearMonth, next: RentTerms): RentHome {
+  if (home.monthlyRent == null) return { ...home, ...next }
+  const cut = ymIndex(from) - 1
+  const until = fromIndex(cut)
+  // Earlier rents can't reach into the months the new rent covers.
+  const seen = new Set<number>()
+  const pastRents = home.pastRents
+    .map((p) => (ymIndex(p.until) > cut ? { ...p, until } : p))
+    .filter((p) => !seen.has(ymIndex(p.until)) && !!seen.add(ymIndex(p.until)))
+  if (!seen.has(cut)) pastRents.push({ until, monthlyRent: home.monthlyRent, serviceCharge: home.serviceCharge })
+  return { ...home, ...next, pastRents }
+}
+
+/** How far a receipt is from that month's rent: negative when short, null when either isn't known. */
+export function amountGap(data: RentData, receipt: Pick<RentReceipt, 'year' | 'month' | 'amount'>): number | null {
+  const expected = data.home ? rentFor(data.home, receipt.year, receipt.month).monthlyRent : null
+  return expected == null || receipt.amount == null ? null : receipt.amount - expected
+}
+
+/* ---------- When the rent is due ---------- */
+
+/** yyyy-mm-dd the month's rent is due by; a due day past the end of a short month means its last day. */
+export function dueDate(dueDay: number, year: number, month: number): string {
+  const day = Math.min(dueDay, new Date(year, month, 0).getDate())
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/** Whole days from `today` to `iso` (both yyyy-mm-dd); negative when it has passed. */
+export function daysUntil(iso: string, today: string): number {
+  const utc = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)))
+  return Math.round((utc(iso) - utc(today)) / 86_400_000)
+}
+
+/** Whether to remind about a backup: there is something to lose and no recent backup of it. */
+export function backupIsStale(data: RentData, now: number): boolean {
+  if (!data.home && data.receipts.length === 0) return false
+  return data.lastBackupAt == null || now - data.lastBackupAt > BACKUP_STALE_DAYS * 86_400_000
 }
 
 export function receiptFor(data: RentData, year: number, month: number): RentReceipt | undefined {
@@ -133,11 +263,12 @@ export function fileIds(data: RentData): Set<string> {
   return ids
 }
 
-export type MonthState = 'paid' | 'due' | 'upcoming' | 'before'
+export type MonthState = 'paid' | 'due' | 'overdue' | 'upcoming' | 'before'
 
 /**
- * Where a month stands: a receipt is saved ("paid"), it is due with no receipt yet ("due"),
- * it hasn't come yet ("upcoming"), or it's before the tenancy started ("before").
+ * Where a month stands: a receipt is saved ("paid"), it is this month and the due day hasn't
+ * passed ("due"), the due day passed with no receipt ("overdue"), it hasn't come yet
+ * ("upcoming"), or it's before the tenancy started ("before").
  */
 export function monthState(data: RentData, year: number, month: number, today: string): MonthState {
   if (receiptFor(data, year, month)) return 'paid'
@@ -147,23 +278,35 @@ export function monthState(data: RentData, year: number, month: number, today: s
     if (year < sy || (year === sy && month < sm)) return 'before'
   }
   const [ty, tm] = today.split('-').map(Number)
-  return year > ty || (year === ty && month > tm) ? 'upcoming' : 'due'
+  if (year > ty || (year === ty && month > tm)) return 'upcoming'
+  return today <= dueDate(data.home?.dueDay ?? DEFAULT_DUE_DAY, year, month) ? 'due' : 'overdue'
 }
 
-/** "Paid 11 of 12 · ৳2,75,000": receipts in the year against the months that were due. */
+/**
+ * "Paid 11 of 12 · ৳2,75,000": receipts in the year against the months that have come.
+ * `missing` counts the overdue months; `odd` the receipts that aren't for that month's rent.
+ */
 export function yearSummary(data: RentData, year: number, today: string) {
   let paid = 0
   let due = 0
   let total = 0
+  let missing = 0
+  let odd = 0
   for (let month = 1; month <= 12; month++) {
     const state = monthState(data, year, month, today)
     if (state === 'paid') {
+      const receipt = receiptFor(data, year, month)
       paid++
       due++
-      total += receiptFor(data, year, month)?.amount ?? 0
+      total += receipt?.amount ?? 0
+      if (receipt && amountGap(data, receipt)) odd++
     } else if (state === 'due') due++
+    else if (state === 'overdue') {
+      due++
+      missing++
+    }
   }
-  return { paid, due, total, missing: due - paid }
+  return { paid, due, total, missing, odd }
 }
 
 /** Years worth showing: from the tenancy start (or first receipt) to this year. */
@@ -201,10 +344,7 @@ export interface YearMonth {
   month: number
 }
 
-const addMonths = ({ year, month }: YearMonth, n: number): YearMonth => {
-  const i = year * 12 + (month - 1) + n
-  return { year: Math.floor(i / 12), month: (i % 12) + 1 }
-}
+const addMonths = (m: YearMonth, n: number): YearMonth => fromIndex(ymIndex(m) + n)
 export const sameMonth = (a: YearMonth | null, b: YearMonth | null) => !!a && !!b && a.year === b.year && a.month === b.month
 export const monthKey = ({ year, month }: YearMonth) => `${year}-${String(month).padStart(2, '0')}`
 
