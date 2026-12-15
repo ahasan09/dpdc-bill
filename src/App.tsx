@@ -39,7 +39,12 @@ type View = (typeof VIEWS)[number]
 type BillView = 'check' | 'history'
 const isBillView = (view: View): view is BillView => view === 'check' || view === 'history'
 /** The small text switch between the two electricity screens. */
-const BILL_SWITCH = 'rounded-full border border-transparent px-3 text-[13px] data-[state=active]:border-border'
+// Drawn small, but the tap area reaches 44px tall through the invisible ::after.
+const BILL_SWITCH =
+  'relative rounded-full border border-transparent px-3.5 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5 data-[state=active]:border-border'
+/** A main tab: icon over label in the phone's bottom bar, side by side in the bar under the header. */
+const MAIN_TAB =
+  'flex-col gap-0.5 rounded-[1.25rem] text-[11px] data-[state=active]:bg-(--glass-lens) data-[state=active]:text-primary data-[state=active]:shadow-(--glass-lens-shadow) max-sm:[&_svg]:size-5 sm:flex-row sm:gap-1.5 sm:rounded-full sm:text-sm sm:data-[state=active]:text-foreground'
 /** The open screen lives in the URL hash, so reloads and shared links keep it. */
 const viewFromHash = (): View => {
   const hash = window.location.hash.slice(1)
@@ -159,7 +164,7 @@ export default function App() {
         </div>
       )}
 
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-1.5 pb-6 outline-none sm:pt-3">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-3 pb-6 outline-none">
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
 
@@ -168,16 +173,19 @@ export default function App() {
           onValueChange={(v) => selectView(v === 'electricity' ? billView : (v as View))}
           className="gap-2 sm:gap-3"
         >
-          {/* On a phone the header scrolls away and only this bar stays, to leave the screen to the content. */}
-          <div className="pointer-events-none sticky top-0 z-30 py-1.5 sm:top-14">
-            <TabsList aria-label={t('tabsLabel')} className="pointer-events-auto mx-auto flex h-10 max-w-md border shadow-sm">
-              <TabsTrigger value="electricity">
+          {/* On a phone the tabs float at the bottom, in reach of the thumb; from the sm width up they sit under the header. */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:sticky sm:top-14 sm:bottom-auto sm:px-0 sm:py-1.5">
+            <TabsList
+              aria-label={t('tabsLabel')}
+              className="glass pointer-events-auto mx-auto flex h-16 max-w-md rounded-[1.75rem] border bg-(--glass) p-1.5 sm:h-11 sm:rounded-full sm:p-1"
+            >
+              <TabsTrigger value="electricity" className={MAIN_TAB}>
                 <Zap /> {t('tabElectricity')}
               </TabsTrigger>
-              <TabsTrigger value="rent">
+              <TabsTrigger value="rent" className={MAIN_TAB}>
                 <House /> {t('tabRent')}
               </TabsTrigger>
-              <TabsTrigger value="gold">
+              <TabsTrigger value="gold" className={MAIN_TAB}>
                 <Coins /> {t('tabGold')}
               </TabsTrigger>
             </TabsList>
@@ -185,7 +193,7 @@ export default function App() {
 
           <TabsContent value="electricity">
             <Tabs value={billView} onValueChange={(v) => selectView(v as BillView)} className="gap-2.5 sm:gap-3">
-              <TabsList aria-label={t('tabElectricityViews')} className="mx-auto h-7 w-auto gap-1 rounded-lg bg-transparent p-0">
+              <TabsList aria-label={t('tabElectricityViews')} className="mx-auto h-8 w-auto gap-1 rounded-lg bg-transparent p-0">
                 <TabsTrigger value="check" className={BILL_SWITCH}>
                   {t('tabCheck')}
                 </TabsTrigger>
@@ -282,7 +290,7 @@ export default function App() {
         </Tabs>
       </main>
 
-      <footer className="border-t">
+      <footer className="border-t max-sm:pb-24">
         <div className="mx-auto grid max-w-6xl grid-cols-1 gap-1 px-4 py-3.5 text-center text-xs text-muted-foreground">
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
             <p className="flex items-center justify-center gap-1.5">
@@ -318,7 +326,7 @@ export default function App() {
       </footer>
 
       {isFirebaseConfigured && <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} auth={auth} />}
-      <Toaster theme={resolved} position="bottom-center" richColors closeButton />
+      <Toaster theme={resolved} position="bottom-center" mobileOffset={{ bottom: 96 }} richColors closeButton />
     </>
   )
 }

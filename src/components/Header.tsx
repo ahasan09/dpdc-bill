@@ -38,7 +38,7 @@ export function Header({
   const initials = (user?.displayName || user?.email || '?').trim().charAt(0).toUpperCase()
 
   return (
-    <header className="z-40 border-b sm:sticky sm:top-0 bg-background/75 backdrop-blur-md supports-[backdrop-filter]:bg-background/60">
+    <header className="glass z-40 border-b bg-(--glass) shadow-none sm:sticky sm:top-0">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
         <a href="#check" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <AppLogo className="size-8 rounded-lg shadow-sm" />

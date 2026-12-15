@@ -8,12 +8,13 @@ function Toaster({ theme, ...props }: ToasterProps) {
       className="toaster group"
       style={
         {
-          '--normal-bg': 'var(--popover)',
+          '--normal-bg': 'var(--glass-strong)',
           '--normal-text': 'var(--popover-foreground)',
           '--normal-border': 'var(--border)',
           '--border-radius': 'var(--radius)',
         } as CSSProperties
       }
+      toastOptions={{ classNames: { toast: 'glass' } }}
       {...props}
     />
   )

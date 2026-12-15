@@ -33,6 +33,14 @@
   --chart-1: #2447d6;
   --gold: #b7791f;
   --gold-soft: #fff6e0;
+  /* Glass: the floating layer (bars, menus, dialogs). Content cards stay solid so text keeps its contrast. */
+  --glass: rgb(255 255 255 / 0.55);
+  --glass-strong: rgb(255 255 255 / 0.8);
+  --glass-lens: rgb(255 255 255 / 0.9);
+  --glass-edge: rgb(255 255 255 / 0.75);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(15 23 42 / 0.05);
+  --glass-shadow: 0 0 0 1px rgb(15 23 42 / 0.05), 0 12px 32px -10px rgb(15 23 42 / 0.25), 0 2px 6px rgb(15 23 42 / 0.05);
+  --glass-lens-shadow: 0 1px 3px rgb(15 23 42 / 0.12), inset 0 1px 0 rgb(255 255 255 / 1);
 }
 
 .dark {
@@ -62,6 +70,31 @@
   --chart-1: #6a88f7;
   --gold: #f0c060;
   --gold-soft: #2e2510;
+  --glass: rgb(30 40 62 / 0.5);
+  --glass-strong: rgb(20 28 44 / 0.78);
+  --glass-lens: rgb(255 255 255 / 0.13);
+  --glass-edge: rgb(255 255 255 / 0.13);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 -1px 0 rgb(0 0 0 / 0.3);
+  --glass-shadow: 0 14px 36px -10px rgb(0 0 0 / 0.65), 0 2px 6px rgb(0 0 0 / 0.3);
+  --glass-lens-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+
+/* People who ask for less transparency, and browsers that cannot blur, get the solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --glass: var(--card);
+    --glass-strong: var(--popover);
+    --glass-lens: var(--accent);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  .dark {
+    --glass: var(--card);
+    --glass-strong: var(--popover);
+    --glass-lens: var(--accent);
+  }
 }
 
 @theme inline {
@@ -115,6 +148,8 @@
       radial-gradient(1100px 480px at 10% -10%, color-mix(in oklab, var(--primary) 12%, transparent) 0%, transparent 60%),
       radial-gradient(800px 380px at 100% 0%, color-mix(in oklab, var(--gold) 12%, transparent) 0%, transparent 55%);
     background-repeat: no-repeat;
+    /* Stays put while the page scrolls, so the glass always has colour behind it. */
+    background-attachment: fixed;
   }
   :lang(bn) body {
     line-height: 1.6;
@@ -134,6 +169,14 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/* The edge, shine and blur of a glass surface; pair it with bg-(--glass) or bg-(--glass-strong). */
+@utility glass {
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-shine), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
 }
 
 @utility tabular {
