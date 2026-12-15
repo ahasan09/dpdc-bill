@@ -1,5 +1,10 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+/* The typeface ships with the app: no request to another site, and it is there offline from the first visit. */
+@import '@fontsource/hind-siliguri/400.css';
+@import '@fontsource/hind-siliguri/500.css';
+@import '@fontsource/hind-siliguri/600.css';
+@import '@fontsource/hind-siliguri/700.css';
 
 /* Dark mode follows the .dark class that useTheme (and the pre-paint script in index.html) sets on <html>. */
 @custom-variant dark (&:is(.dark *));
@@ -34,12 +39,13 @@
   --gold: #b7791f;
   --gold-soft: #fff6e0;
   /* Glass: the floating layer (bars, menus, dialogs). Content cards stay solid so text keeps its contrast. */
-  --glass: rgb(255 255 255 / 0.55);
+  /* Tinted and fairly opaque, so labels on the bars keep a 4.5:1 contrast whatever scrolls underneath. */
+  --glass: rgb(236 240 250 / 0.74);
   --glass-strong: rgb(255 255 255 / 0.8);
   --glass-lens: rgb(255 255 255 / 0.9);
   --glass-edge: rgb(255 255 255 / 0.75);
   --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(15 23 42 / 0.05);
-  --glass-shadow: 0 0 0 1px rgb(15 23 42 / 0.05), 0 12px 32px -10px rgb(15 23 42 / 0.25), 0 2px 6px rgb(15 23 42 / 0.05);
+  --glass-shadow: 0 0 0 1px rgb(15 23 42 / 0.09), 0 12px 32px -10px rgb(15 23 42 / 0.3), 0 2px 6px rgb(15 23 42 / 0.06);
   --glass-lens-shadow: 0 1px 3px rgb(15 23 42 / 0.12), inset 0 1px 0 rgb(255 255 255 / 1);
 }
 
@@ -70,7 +76,7 @@
   --chart-1: #6a88f7;
   --gold: #f0c060;
   --gold-soft: #2e2510;
-  --glass: rgb(30 40 62 / 0.5);
+  --glass: rgb(30 40 62 / 0.7);
   --glass-strong: rgb(20 28 44 / 0.78);
   --glass-lens: rgb(255 255 255 / 0.13);
   --glass-edge: rgb(255 255 255 / 0.13);

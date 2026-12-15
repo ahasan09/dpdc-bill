@@ -34,20 +34,20 @@ export function useUserData(auth: AuthState, { onImported, onSyncError }: Option
   useEffect(() => {
     if (loading) return
     if (!uid) {
+      // Signed out: the numbers live in this browser's storage, which React cannot read while rendering.
+      // oxlint-disable-next-line react/set-state-in-effect
       apply(loadLocal())
       setReady(true)
       return
     }
     setReady(false)
-    let cancelled = false
-    let unsubscribe = () => {}
-    let first = true
+    const run = { cancelled: false, first: true, unsubscribe: () => {} }
     subscribeCloud(
       uid,
       (cloud) => {
-        if (cancelled) return
-        if (first) {
-          first = false
+        if (run.cancelled) return
+        if (run.first) {
+          run.first = false
           const local = loadLocal()
           if (hasLocalData(local)) {
             const { data: merged, added } = mergeUserData(cloud, local)
@@ -70,14 +70,14 @@ export function useUserData(auth: AuthState, { onImported, onSyncError }: Option
         setReady(true)
       },
     )
-      .then((u) => (cancelled ? u() : (unsubscribe = u)))
+      .then((u) => (run.cancelled ? u() : (run.unsubscribe = u)))
       .catch((e) => {
         callbacks.current.onSyncError?.(e)
         setReady(true)
       })
     return () => {
-      cancelled = true
-      unsubscribe()
+      run.cancelled = true
+      run.unsubscribe()
     }
   }, [uid, loading])
 

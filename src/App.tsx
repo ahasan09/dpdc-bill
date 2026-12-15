@@ -4,6 +4,7 @@ import { AccountsCard } from './components/AccountsCard'
 import { AuthDialog } from './components/AuthDialog'
 import { CheckBillCard } from './components/CheckBillCard'
 import { Header } from './components/Header'
+import { InstallHint } from './components/InstallHint'
 import { HistoryCard } from './components/HistoryCard'
 import { ReminderCard } from './components/ReminderCard'
 import { useToast } from './components/Toast'
@@ -12,6 +13,7 @@ import { Button } from './components/ui/button'
 import { Skeleton } from './components/ui/skeleton'
 import { Toaster } from './components/ui/sonner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs'
+import { useAppUpdate } from './hooks/useAppUpdate'
 import { useAuth } from './hooks/useAuth'
 import { useOnline } from './hooks/useOnline'
 import { useTheme } from './hooks/useTheme'
@@ -44,7 +46,7 @@ const BILL_SWITCH =
   'relative rounded-full border border-transparent px-3.5 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5 data-[state=active]:border-border'
 /** A main tab: icon over label in the phone's bottom bar, side by side in the bar under the header. */
 const MAIN_TAB =
-  'flex-col gap-0.5 rounded-[1.25rem] text-[11px] data-[state=active]:bg-(--glass-lens) data-[state=active]:text-primary data-[state=active]:shadow-(--glass-lens-shadow) max-sm:[&_svg]:size-5 sm:flex-row sm:gap-1.5 sm:rounded-full sm:text-sm sm:data-[state=active]:text-foreground'
+  'flex-col gap-0.5 rounded-[1.25rem] text-[11px] text-foreground/75 data-[state=active]:bg-(--glass-lens) data-[state=active]:text-primary data-[state=active]:shadow-(--glass-lens-shadow) dark:data-[state=active]:text-secondary-foreground max-sm:[&_svg]:size-5 sm:flex-row sm:gap-1.5 sm:rounded-full sm:text-sm sm:data-[state=active]:text-foreground'
 /** The open screen lives in the URL hash, so reloads and shared links keep it. */
 const viewFromHash = (): View => {
   const hash = window.location.hash.slice(1)
@@ -58,6 +60,9 @@ export default function App() {
   const { theme, resolved, cycle } = useTheme()
   const auth = useAuth()
   const [authOpen, setAuthOpen] = useState(false)
+  useAppUpdate(() =>
+    toast(t('updateReady'), { duration: 30_000, action: { label: t('updateReload'), onClick: () => window.location.reload() } }),
+  )
   const [view, setView] = useState<View>(viewFromHash)
   // Coming back to Electricity reopens whichever of its two screens was last in use.
   const [billView, setBillView] = useState<BillView>(() => (isBillView(view) ? view : 'check'))
@@ -167,6 +172,7 @@ export default function App() {
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-3 pb-6 outline-none">
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
+        <InstallHint />
 
         <Tabs
           value={isBillView(view) ? 'electricity' : view}

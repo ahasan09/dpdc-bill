@@ -24,6 +24,12 @@ const en = {
 
   // tabs
   tabsLabel: 'Sections',
+  updateReady: 'A new version is ready.',
+  updateReload: 'Reload',
+  installTitle: 'Keep it on your home screen',
+  installBody: 'Install the app to open it like any other, even without internet.',
+  installBodyIos: 'Tap Share, then “Add to Home Screen”, to open it like any other app, even without internet.',
+  installButton: 'Install',
   tabElectricity: 'Electricity',
   tabElectricityViews: 'Electricity views',
   tabCheck: 'Check bill',
@@ -393,6 +399,12 @@ const bn: Record<MessageKey, string> = {
   cloudDeleted: 'আপনার সংরক্ষিত তথ্য মুছে ফেলা হয়েছে',
 
   tabsLabel: 'বিভাগ',
+  updateReady: 'নতুন সংস্করণ তৈরি আছে।',
+  updateReload: 'রিলোড',
+  installTitle: 'হোম স্ক্রিনে রাখুন',
+  installBody: 'অ্যাপটি ইনস্টল করলে অন্য অ্যাপের মতোই খুলবে, ইন্টারনেট ছাড়াও।',
+  installBodyIos: 'শেয়ার চেপে “Add to Home Screen” বাছুন; তখন অন্য অ্যাপের মতোই খুলবে, ইন্টারনেট ছাড়াও।',
+  installButton: 'ইনস্টল',
   tabElectricity: 'বিদ্যুৎ',
   tabElectricityViews: 'বিদ্যুতের অংশ',
   tabCheck: 'বিল দেখুন',

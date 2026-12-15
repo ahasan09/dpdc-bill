@@ -15,9 +15,12 @@ describe('service worker file list', () => {
       'assets/pdf-abc.js',
       'assets/pdf.worker.min-abc.mjs',
       'assets/index.esm-abc.js',
+      'assets/hind-siliguri-bengali-400-normal-abc.woff2',
+      'assets/hind-siliguri-bengali-400-normal-abc.woff',
+      'assets/hind-siliguri-latin-ext-400-normal-abc.woff2',
     ])
-    expect(core).toEqual(['assets/RentCard-abc.js', 'assets/index-abc.css', 'assets/index-abc.js', 'favicon.svg', 'index.html'])
-    expect(all).toHaveLength(9)
+    expect(core).toEqual(['assets/RentCard-abc.js', 'assets/hind-siliguri-bengali-400-normal-abc.woff2', 'assets/index-abc.css', 'assets/index-abc.js', 'favicon.svg', 'index.html'])
+    expect(all).toHaveLength(12)
     expect(all).not.toContain('sw.js')
     expect(all).not.toContain('404.html')
   })

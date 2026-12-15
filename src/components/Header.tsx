@@ -53,7 +53,8 @@ export function Header({
             variant="ghost"
             size="sm"
             lang={lang === 'en' ? 'bn' : 'en'}
-            aria-label={t('languageLabel')}
+            // Starts with the visible word, so voice control can find the button by what it shows.
+            aria-label={`${t('language')} (${t('languageLabel')})`}
             onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
           >
             {t('language')}

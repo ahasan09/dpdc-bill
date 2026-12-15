@@ -692,7 +692,6 @@ function MonthTile({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${fullLabel}: ${stateText}`}
       className={cn(
         'relative flex h-20 w-full flex-col justify-between overflow-hidden rounded-lg border p-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
         state === 'paid' && 'border-success/40 bg-success/5 hover:bg-success/10',
@@ -702,7 +701,11 @@ function MonthTile({
       )}
     >
       <span className="relative flex items-center justify-between gap-1">
-        <span className="text-sm font-semibold">{label}</span>
+        <span className="text-sm font-semibold">
+          {label}
+          {/* Read out after the short name, so what is spoken still starts with what is shown. */}
+          <span className="sr-only">{`, ${fullLabel}: ${stateText}. `}</span>
+        </span>
         {state === 'paid' && (
           <span className="grid size-5 place-items-center rounded-full bg-success text-white" aria-hidden="true">
             <Check className="size-3.5" strokeWidth={3} />

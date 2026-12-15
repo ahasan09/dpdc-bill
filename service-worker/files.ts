@@ -9,8 +9,11 @@ export interface SwFiles {
 
 /** Never cached: the worker itself, and the copy of the page that GitHub Pages serves for unknown paths. */
 const SKIP = new Set(['sw.js', '404.html'])
-/** Large and only needed by some: the PDF reader and the sign-in library are saved the first time they are used. */
-const ON_FIRST_USE = /^assets\/(pdf[.-]|index\.esm-)/
+/**
+ * Large and only needed by some: the PDF reader and the sign-in library are saved the first time they are used.
+ * So are the font files few browsers ask for: the older .woff format and the extended Latin letters.
+ */
+const ON_FIRST_USE = /^assets\/(pdf[.-]|index\.esm-)|\.woff$|-latin-ext-/
 /** Data that changes daily; fetched fresh and kept only as a fallback. */
 const DATA = new Set(['gold.json'])
 

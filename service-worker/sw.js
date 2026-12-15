@@ -10,8 +10,8 @@
  */
 /* global FILES */
 const CACHE = 'ghorer-hishab-v1'
-const FONT_CACHE = 'ghorer-hishab-fonts-v1'
-const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com']
+/** From when the typeface came from Google Fonts; it ships with the app now. */
+const OLD_FONT_CACHE = 'ghorer-hishab-fonts-v1'
 const scope = self.registration.scope
 const abs = (path) => new URL(path, scope).href
 const hashed = (path) => path.startsWith('assets/')
@@ -41,6 +41,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const cache = await caches.open(CACHE)
       for (const request of await cache.keys()) if (!KEEP.has(request.url)) await cache.delete(request)
+      await caches.delete(OLD_FONT_CACHE)
       await self.clients.claim()
     })(),
   )
@@ -68,25 +69,11 @@ async function networkFirst(request, key) {
   }
 }
 
-/** Answer from the saved copy at once and refresh it in the background. */
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(FONT_CACHE)
-  const saved = await cache.match(request)
-  const fresh = fetch(request)
-    .then((response) => {
-      if (response.ok) void cache.put(request, response.clone())
-      return response
-    })
-    .catch(() => saved ?? Response.error())
-  return saved ?? fresh
-}
-
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
 
-  if (FONT_HOSTS.includes(url.hostname)) return event.respondWith(staleWhileRevalidate(request))
   // Other sites, and requests with a query (the "am I online?" check), go straight to the network.
   if (url.origin !== self.location.origin || !url.href.startsWith(scope) || url.search) return
 

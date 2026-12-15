@@ -233,6 +233,8 @@ export function CheckBillCard({
                 <Input
                   ref={inputRef}
                   id={ids.cno}
+                  // With no saved numbers the visible label is the group's legend, so name the field itself too.
+                  aria-label={data.accounts.length > 0 ? undefined : t('customerNo')}
                   className="h-12 font-mono text-lg tracking-wider md:text-lg"
                   inputMode="numeric"
                   autoComplete="off"
