@@ -1,14 +1,11 @@
 import { Cloud, Coins, ExternalLink, House, ShieldCheck, Smartphone, WifiOff, X, Zap } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { AccountsCard } from './components/AccountsCard'
 import { AuthDialog } from './components/AuthDialog'
-import { BillHistoryCard } from './components/BillHistoryCard'
 import { CheckBillCard } from './components/CheckBillCard'
 import { Header } from './components/Header'
-import { GoldCard } from './components/GoldCard'
 import { HistoryCard } from './components/HistoryCard'
 import { ReminderCard } from './components/ReminderCard'
-import { RentCard } from './components/RentCard'
 import { useToast } from './components/Toast'
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert'
 import { Button } from './components/ui/button'
@@ -24,6 +21,15 @@ import { BAJUS_URL } from './lib/gold'
 import { isFirebaseConfigured } from './lib/firebase'
 import { useI18n } from './lib/i18n'
 import { deleteCloud } from './lib/storage'
+
+// Only the first screen ships with the page; the others load when opened, and ahead of time once the page is idle.
+const loadHistory = () => import('./components/BillHistoryCard').then((m) => ({ default: m.BillHistoryCard }))
+const loadRent = () => import('./components/RentCard').then((m) => ({ default: m.RentCard }))
+const loadGold = () => import('./components/GoldCard').then((m) => ({ default: m.GoldCard }))
+const BillHistoryCard = lazy(loadHistory)
+const RentCard = lazy(loadRent)
+const GoldCard = lazy(loadGold)
+const cardSkeleton = <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />
 
 const BANNER_KEY = 'dpdc-bill-check:sync-banner-dismissed'
 
@@ -51,10 +57,24 @@ export default function App() {
   // Coming back to Electricity reopens whichever of its two screens was last in use.
   const [billView, setBillView] = useState<BillView>(() => (isBillView(view) ? view : 'check'))
 
+  // A screen is built the first time it is opened and then kept, so its form input and loaded data survive.
+  const [opened, setOpened] = useState<ReadonlySet<View>>(() => new Set([view]))
+
   function show(next: View) {
     setView(next)
+    setOpened((cur) => (cur.has(next) ? cur : new Set(cur).add(next)))
     if (isBillView(next)) setBillView(next)
   }
+
+  useEffect(() => {
+    const warm = () => void Promise.all([loadHistory(), loadRent(), loadGold()]).catch(() => {})
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = setTimeout(warm, 2000)
+    return () => clearTimeout(id)
+  }, [])
 
   useEffect(() => {
     const onHash = () => show(viewFromHash())
@@ -229,20 +249,34 @@ export default function App() {
             </TabsContent>
 
             <TabsContent value="history">
-              {ready ? <BillHistoryCard data={data} update={update} /> : <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />}
+              {ready && opened.has('history') ? (
+                  <Suspense fallback={cardSkeleton}>
+                    <BillHistoryCard data={data} update={update} />
+                  </Suspense>
+                ) : (
+                  cardSkeleton
+                )}
             </TabsContent>
             </Tabs>
           </TabsContent>
 
           <TabsContent value="rent">
             <div className="mx-auto max-w-5xl">
-              <RentCard />
+              {opened.has('rent') && (
+                <Suspense fallback={cardSkeleton}>
+                  <RentCard />
+                </Suspense>
+              )}
             </div>
           </TabsContent>
 
           <TabsContent value="gold">
             <div className="mx-auto max-w-5xl">
-              <GoldCard />
+              {opened.has('gold') && (
+                <Suspense fallback={cardSkeleton}>
+                  <GoldCard />
+                </Suspense>
+              )}
             </div>
           </TabsContent>
         </Tabs>

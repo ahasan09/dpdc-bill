@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   Upload,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useFileUrl, useRent } from '../hooks/useRent'
 import { buildReminderIcs, downloadFile } from '../lib/calendar'
 import { useI18n } from '../lib/i18n'
@@ -50,6 +50,9 @@ import { RentPdfDialog, type FiledPage } from './RentPdfDialog'
 import { RentStatementDialog } from './RentStatementDialog'
 import { useToast } from './Toast'
 import { Button } from './ui/button'
+import { Field } from './ui/field'
+import { Label } from './ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { DialogFooter } from './ui/dialog'
 import { Card, CardHeader, CardTitle } from './ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
@@ -61,7 +64,7 @@ const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd', other:
 /** 10 → "10th" */
 const ordinal = (n: number) => `${n}${SUFFIX[ORDINALS.select(n)] ?? 'th'}`
 
-type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'terms' } | { kind: 'statement' } | { kind: 'month'; year: number; month: number } | null
+type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'terms' } | { kind: 'statement' } | { kind: 'reminder' } | { kind: 'month'; year: number; month: number } | null
 
 /** House rent: the home, its advance copy, and a receipt for each month. Stored only on this device. */
 export function RentCard() {
@@ -194,19 +197,6 @@ export function RentCard() {
     }
   }
 
-  /** A calendar file with a repeating "pay the rent" event on the due day. */
-  function addReminder() {
-    if (!home) return
-    const appUrl = window.location.origin + window.location.pathname
-    const title = home.name ? t('rentReminderTitleFor', { name: home.name }) : t('rentReminderTitle')
-    downloadFile(
-      'rent-reminder.ics',
-      buildReminderIcs({ day: home.dueDay, title, description: `${t('rentDueBy', { day: dueDayText })}. ${appUrl}#rent`, url: `${appUrl}#rent` }),
-      'text/calendar',
-    )
-    toast(t('reminderDownloaded'))
-  }
-
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -223,7 +213,7 @@ export function RentCard() {
             <DropdownMenuItem onSelect={() => setOpen({ kind: 'statement' })}>
               <ReceiptText /> {t('rentStatement', { year: formatNumber(year) })}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={addReminder}>
+            <DropdownMenuItem onSelect={() => setOpen({ kind: 'reminder' })}>
               <CalendarPlus /> {t('rentReminder')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -459,6 +449,8 @@ export function RentCard() {
         />
       )}
 
+      {home && <ReminderDialog open={open?.kind === 'reminder'} home={home} dueDayText={dueDayText} onClose={() => setOpen(null)} />}
+
       <DocumentDialog
         open={open?.kind === 'advance'}
         title={t('rentAdvanceCopy')}
@@ -556,6 +548,79 @@ function TermsDialog({
         </Button>
         <Button type="button" onClick={onClose}>
           {t('close')}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
+const EARLY_KEY = 'dpdc-bill-check:rent-reminder-early'
+const EARLY_CHOICES = [0, 1, 2, 3, 5, 7]
+
+/** Makes a calendar file with a repeating "pay the rent" event on the due day, and one a few days ahead if wanted. */
+function ReminderDialog({ open, home, dueDayText, onClose }: { open: boolean; home: RentHome; dueDayText: string; onClose: () => void }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const id = useId()
+  const [early, setEarly] = useState(() => {
+    try {
+      const saved = localStorage.getItem(EARLY_KEY)
+      const n = Number(saved)
+      return saved !== null && EARLY_CHOICES.includes(n) ? n : 3
+    } catch {
+      return 3
+    }
+  })
+
+  function add() {
+    try {
+      localStorage.setItem(EARLY_KEY, String(early))
+    } catch {
+      /* ignore */
+    }
+    const appUrl = window.location.origin + window.location.pathname
+    downloadFile(
+      'rent-reminder.ics',
+      buildReminderIcs({
+        day: home.dueDay,
+        title: home.name ? t('rentReminderTitleFor', { name: home.name }) : t('rentReminderTitle'),
+        description: `${t('rentDueBy', { day: dueDayText })}. ${appUrl}#rent`,
+        url: `${appUrl}#rent`,
+        early: {
+          days: early,
+          title: home.name ? t('rentReminderEarlyTitleFor', { day: dueDayText, name: home.name }) : t('rentReminderEarlyTitle', { day: dueDayText }),
+        },
+      }),
+      'text/calendar',
+    )
+    toast(t('reminderDownloaded'))
+    onClose()
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title={t('rentReminder')} subtitle={t('rentDueBy', { day: dueDayText })}>
+      <p className="text-sm text-muted-foreground">{t('rentReminderBody')}</p>
+      <Field>
+        <Label htmlFor={id}>{t('rentReminderEarly')}</Label>
+        <Select value={String(early)} onValueChange={(v) => setEarly(Number(v))}>
+          <SelectTrigger id={id}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {EARLY_CHOICES.map((days) => (
+              <SelectItem key={days} value={String(days)}>
+                {days === 0 ? t('rentReminderEarlyNone') : days === 1 ? t('rentReminderEarlyOne') : t('rentReminderEarlyDays', { count: days })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>
+          {t('cancel')}
+        </Button>
+        <Button type="button" onClick={add}>
+          <CalendarPlus /> {t('reminderButton')}
         </Button>
       </DialogFooter>
     </Dialog>
