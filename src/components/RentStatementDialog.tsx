@@ -1,9 +1,11 @@
-import { Download, Printer } from 'lucide-react'
+import { Copy, Download, Printer, Share2 } from 'lucide-react'
 import { downloadFile } from '../lib/calendar'
 import { useI18n } from '../lib/i18n'
 import type { RentData } from '../lib/rent'
-import { statementHtml, statementRows, statementTotals, toCsv, type StatementRow } from '../lib/rentStatement'
+import { statementHtml, statementRows, statementTotals, statementText, toCsv, type StatementRow } from '../lib/rentStatement'
+import { canShare, share } from '../lib/share'
 import { Dialog } from './Dialog'
+import { useToast } from './Toast'
 import { Button } from './ui/button'
 import { DialogFooter } from './ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
@@ -23,6 +25,8 @@ export function RentStatementDialog({
   onClose: () => void
 }) {
   const { t, lang, monthName, formatMoney, formatDate, formatNumber } = useI18n()
+  const toast = useToast()
+  const shareable = canShare()
   const rows = open ? statementRows(data, year, today) : []
   const totals = statementTotals(rows)
   // The service charge column only appears when some receipt records one.
@@ -42,6 +46,31 @@ export function RentStatementDialog({
     ])
     const total = [t('rentStatementTotal'), totals.amount, ...(withService ? [totals.serviceCharge] : []), null, null]
     downloadFile(`rent-statement-${year}.csv`, toCsv([head, ...lines, total]), 'text/csv;charset=utf-8')
+  }
+
+  /** Plain text reads well in a chat, where a spreadsheet file would not. */
+  async function shareText() {
+    const text = statementText({
+      title,
+      subtitle,
+      lines: rows.map((r) => [
+        monthName(r.month),
+        r.state !== 'paid'
+          ? stateText(r)
+          : [r.amount != null ? formatMoney(r.amount) : t('rentStatementNoReceipt'), r.paidOn ? formatDate(r.paidOn) : ''].filter(Boolean).join(' · '),
+      ]),
+      total: [t('rentStatementTotal'), formatMoney(totals.amount)],
+    })
+    if (shareable) {
+      if ((await share({ title, text })) === 'failed') toast(t('rentShareFailed'), { tone: 'error' })
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      toast(t('rentStatementCopied'))
+    } catch {
+      toast(t('rentShareFailed'), { tone: 'error' })
+    }
   }
 
   function print() {
@@ -113,6 +142,9 @@ export function RentStatementDialog({
         </div>
       )}
       <DialogFooter>
+        <Button type="button" variant="outline" disabled={rows.length === 0} onClick={shareText}>
+          {shareable ? <Share2 /> : <Copy />} {shareable ? t('share') : t('rentStatementCopy')}
+        </Button>
         <Button type="button" variant="outline" disabled={rows.length === 0} onClick={print}>
           <Printer /> {t('rentStatementPrint')}
         </Button>

@@ -78,3 +78,10 @@ export function statementHtml(opts: { lang: string; title: string; subtitle: str
     `<tfoot>${row(opts.foot, 'td')}</tfoot></table></body></html>`,
   ].join('')
 }
+
+/** The statement as plain text, one month per line, for a chat message or an e-mail. */
+export function statementText(opts: { title: string; subtitle: string; lines: [label: string, value: string][]; total: [label: string, value: string] }): string {
+  const line = ([label, value]: [string, string]) => `${label}: ${value}`
+  const heading = opts.subtitle ? [opts.title, opts.subtitle] : [opts.title]
+  return [...heading, '', ...opts.lines.map(line), '', line(opts.total)].join('\n')
+}

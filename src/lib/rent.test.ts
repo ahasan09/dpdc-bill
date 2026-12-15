@@ -27,7 +27,8 @@ import {
   type RentReceipt,
 } from './rent'
 import { buildBackup, readBackup, BackupError } from './rentBackup'
-import { statementHtml, statementRows, statementTotals, toCsv } from './rentStatement'
+import { statementHtml, statementRows, statementTotals, statementText, toCsv } from './rentStatement'
+import { canShareFile, share } from './share'
 import { fileType } from './receiptFile'
 import { crc32, makeZip, readZip } from './zip'
 
@@ -317,5 +318,36 @@ describe('filing a multi-page PDF', () => {
   it('flags a month picked for two pages', () => {
     expect([...duplicateMonths([ym(2026, 8), null, ym(2026, 8), ym(2026, 9)])]).toEqual(['2026-08'])
     expect(duplicateMonths([ym(2026, 8), null, null]).size).toBe(0)
+  })
+})
+
+describe('sharing', () => {
+  it('writes the statement as one line per month', () => {
+    const text = statementText({ title: 'Rent 2026', subtitle: '', lines: [['January', '34,000 · 5 Jan'], ['February', 'Not paid']], total: ['Total', '34,000'] })
+    expect(text).toBe('Rent 2026\n\nJanuary: 34,000 · 5 Jan\nFebruary: Not paid\n\nTotal: 34,000')
+    expect(statementText({ title: 'T', subtitle: 'Home', lines: [], total: ['Total', '0'] }).split('\n').slice(0, 2)).toEqual(['T', 'Home'])
+  })
+
+  it('reports what the share sheet did', async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    const use = (nav: unknown) => Object.defineProperty(globalThis, 'navigator', { value: nav, configurable: true })
+    try {
+      use({})
+      expect(await share({ text: 'x' })).toBe('unsupported')
+      expect(canShareFile('image/jpeg')).toBe(false)
+
+      use({ share: async () => {}, canShare: () => false })
+      expect(await share({ text: 'x' })).toBe('shared')
+      expect(await share({ files: [new File(['a'], 'a.jpg', { type: 'image/jpeg' })] })).toBe('unsupported')
+
+      use({ share: async () => Promise.reject(new DOMException('closed', 'AbortError')), canShare: () => true })
+      expect(await share({ text: 'x' })).toBe('cancelled')
+      expect(canShareFile('image/jpeg')).toBe(true)
+
+      use({ share: async () => Promise.reject(new Error('boom')), canShare: () => true })
+      expect(await share({ text: 'x' })).toBe('failed')
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'navigator', original)
+    }
   })
 })

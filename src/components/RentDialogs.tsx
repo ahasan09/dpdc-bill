@@ -1,4 +1,4 @@
-import { Camera, Download, ExternalLink, FileText, ImagePlus, LoaderCircle, X } from 'lucide-react'
+import { Camera, Download, ExternalLink, FileText, ImagePlus, LoaderCircle, Share2, X } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useFileUrl } from '../hooks/useRent'
 import { useI18n } from '../lib/i18n'
@@ -14,8 +14,11 @@ import {
   type YearMonth,
 } from '../lib/rent'
 import { ReceiptFileError } from '../lib/receiptFile'
+import { getFile } from '../lib/rentStore'
+import { canShareFile, share } from '../lib/share'
 import { todayIso } from '../lib/userData'
 import { Dialog } from './Dialog'
+import { useToast } from './Toast'
 import { Button } from './ui/button'
 import { DialogFooter } from './ui/dialog'
 import { Field, FieldMessage } from './ui/field'
@@ -300,7 +303,7 @@ interface DocumentOptions {
 export function DocumentDialog({ open, title, subtitle, ...options }: DocumentOptions & { open: boolean; title: string; subtitle?: string }) {
   return (
     <Dialog open={open} onClose={options.onClose} title={title} subtitle={subtitle}>
-      {open && <DocumentForm {...options} />}
+      {open && <DocumentForm {...options} shareTitle={[title, subtitle].filter(Boolean).join(' · ')} />}
     </Dialog>
   )
 }
@@ -316,7 +319,8 @@ function DocumentForm({
   onSave,
   onDelete,
   addFile,
-}: DocumentOptions) {
+  shareTitle,
+}: DocumentOptions & { shareTitle: string }) {
   const { t, formatMoney } = useI18n()
   const id = useId()
   const today = todayIso()
@@ -374,6 +378,7 @@ function DocumentForm({
         files={files}
         maxFiles={maxFiles}
         downloadName={(file, page) => friendlyName(file, downloadAs, page)}
+        shareTitle={shareTitle}
         loading={busy === 'file'}
         error={fileError}
         onPick={pick}
@@ -459,6 +464,7 @@ function FilePicker({
   files,
   maxFiles,
   downloadName,
+  shareTitle,
   loading,
   error,
   onPick,
@@ -467,6 +473,7 @@ function FilePicker({
   files: StoredFile[]
   maxFiles: number
   downloadName: (file: StoredFile, page: number) => string
+  shareTitle: string
   loading: boolean
   error: string | null
   onPick: (files: FileList | null) => void
@@ -525,6 +532,7 @@ function FilePicker({
           file={file}
           label={pages && files.length > 1 ? t('rentPdfPage', { page: page + 1 }) : undefined}
           downloadName={downloadName(file, page)}
+          shareTitle={shareTitle}
           onRemove={() => onRemove(file)}
         />
       ))}
@@ -546,8 +554,31 @@ function FilePicker({
   )
 }
 
-function FilePreview({ file, label, downloadName, onRemove }: { file: StoredFile; label?: string; downloadName: string; onRemove: () => void }) {
+function FilePreview({
+  file,
+  label,
+  downloadName,
+  shareTitle,
+  onRemove,
+}: {
+  file: StoredFile
+  label?: string
+  downloadName: string
+  shareTitle: string
+  onRemove: () => void
+}) {
   const { t } = useI18n()
+  const toast = useToast()
+  const shareable = canShareFile(file.type)
+
+  /** Sends the saved copy itself to the share sheet, under its download name. */
+  async function shareFile() {
+    const blob = await getFile(file.id).catch(() => null)
+    if (!blob) return toast(t('rentShareFailed'), { tone: 'error' })
+    const result = await share({ title: shareTitle, text: shareTitle, files: [new File([blob], downloadName, { type: file.type })] })
+    if (result === 'failed') toast(t('rentShareFailed'), { tone: 'error' })
+    if (result === 'unsupported') toast(t('rentShareUnsupported'), { tone: 'error' })
+  }
   const url = useFileUrl(file)
   const isImage = file.type.startsWith('image/') && file.type !== 'image/heic' && file.type !== 'image/heif'
   return (
@@ -576,6 +607,11 @@ function FilePreview({ file, label, downloadName, onRemove }: { file: StoredFile
                 <Download /> {t('rentDownload')}
               </a>
             </Button>
+            {shareable && (
+              <Button type="button" variant="ghost" size="xs" onClick={shareFile}>
+                <Share2 /> {t('share')}
+              </Button>
+            )}
           </>
         )}
         <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={onRemove}>
