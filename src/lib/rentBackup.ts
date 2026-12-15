@@ -25,7 +25,7 @@ export async function buildBackup(
   now: Date = new Date(),
 ): Promise<Uint8Array> {
   const items: { file: StoredFile; path: string }[] = []
-  if (data.home?.advanceFile) items.push({ file: data.home.advanceFile, path: `receipts/${friendlyName(data.home.advanceFile)}` })
+  for (const [page, file] of (data.home?.advanceFiles ?? []).entries()) items.push({ file, path: `receipts/${friendlyName(file, undefined, page)}` })
   for (const r of data.receipts) if (r.file) items.push({ file: r.file, path: `receipts/${friendlyName(r.file, r)}` })
 
   const entries: { name: string; data: Uint8Array }[] = []
@@ -64,7 +64,7 @@ export function readBackup(bytes: Uint8Array): { data: RentData; files: Map<stri
   const paths = typeof manifest.files === 'object' && manifest.files ? manifest.files : {}
   const files = new Map<string, Blob>()
   const typeOf = new Map<string, string>()
-  if (data.home?.advanceFile) typeOf.set(data.home.advanceFile.id, data.home.advanceFile.type)
+  for (const f of data.home?.advanceFiles ?? []) typeOf.set(f.id, f.type)
   for (const r of data.receipts) if (r.file) typeOf.set(r.file.id, r.file.type)
   for (const [id, type] of typeOf) {
     const path = paths[id]
@@ -76,7 +76,7 @@ export function readBackup(bytes: Uint8Array): { data: RentData; files: Map<stri
   return {
     data: {
       ...data,
-      home: data.home ? { ...data.home, advanceFile: keep(data.home.advanceFile) } : null,
+      home: data.home ? { ...data.home, advanceFiles: data.home.advanceFiles.filter((f) => files.has(f.id)) } : null,
       receipts: data.receipts.map((r) => ({ ...r, file: keep(r.file) })),
     },
     files,

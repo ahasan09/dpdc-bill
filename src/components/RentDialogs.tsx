@@ -43,20 +43,23 @@ export function HomeDialog({
   open,
   home,
   months,
+  thisMonth,
   onClose,
   onSave,
 }: {
   open: boolean
   home: RentHome | null
-  /** Months a new rent can start from, oldest first. */
+  /** Months a new rent can start from, oldest first; they run into the year ahead. */
   months: YearMonth[]
+  /** yyyy-mm, the month a new rent starts with unless another is picked. */
+  thisMonth: string
   onClose: () => void
   onSave: (details: HomeDetails) => Promise<void>
 }) {
   const { t } = useI18n()
   return (
     <Dialog open={open} onClose={onClose} title={home ? t('rentEditHome') : t('rentSetUp')} subtitle={t('rentHomeHint')}>
-      {open && <HomeForm home={home} months={months} onClose={onClose} onSave={onSave} />}
+      {open && <HomeForm home={home} months={months} thisMonth={thisMonth} onClose={onClose} onSave={onSave} />}
     </Dialog>
   )
 }
@@ -64,11 +67,13 @@ export function HomeDialog({
 function HomeForm({
   home,
   months,
+  thisMonth,
   onClose,
   onSave,
 }: {
   home: RentHome | null
   months: YearMonth[]
+  thisMonth: string
   onClose: () => void
   onSave: (d: HomeDetails) => Promise<void>
 }) {
@@ -78,8 +83,7 @@ function HomeForm({
   const [rent, setRent] = useState(fromNumber(home?.monthlyRent ?? null))
   const [service, setService] = useState(fromNumber(home?.serviceCharge ?? null))
   const [pastRents, setPastRents] = useState(home?.pastRents ?? [])
-  const lastMonth = months.at(-1)
-  const [from, setFrom] = useState(lastMonth ? monthKey(lastMonth) : EVERY_MONTH)
+  const [from, setFrom] = useState(months.some((m) => monthKey(m) === thisMonth) ? thisMonth : EVERY_MONTH)
   const [start, setStart] = useState(home?.startDate ?? '')
   const [dueDay, setDueDay] = useState(home?.dueDay ?? DEFAULT_DUE_DAY)
   const [notice, setNotice] = useState(fromNumber(home?.noticeMonths ?? null))
@@ -268,52 +272,35 @@ function HomeForm({
 
 export interface DocValues {
   amount: number | null
+  /** The part of the amount that is service charge; always null for the advance. */
+  serviceCharge: number | null
   paidOn: string | null
   note: string
-  file: StoredFile | null
+  /** One file for a month's receipt; the advance copy can have several pages. */
+  files: StoredFile[]
 }
 
-export function DocumentDialog({
-  open,
-  title,
-  subtitle,
-  initial,
-  defaultAmount,
-  expectedAmount,
-  downloadAs,
-  onClose,
-  onSave,
-  onDelete,
-  addFile,
-}: {
-  open: boolean
-  title: string
-  subtitle?: string
+interface DocumentOptions {
   initial: DocValues | null
   defaultAmount: number | null
   /** The rent for this month, to point out an amount that differs; omitted for the advance. */
   expectedAmount?: number | null
+  /** Ask how much of the amount is service charge, starting from this figure; omitted for the advance. */
+  service?: { defaultAmount: number | null }
+  /** How many files can be kept; 1 unless given. */
+  maxFiles?: number
   /** Month for receipts, so a download is named rent-2026-01.jpg; omitted for the advance. */
   downloadAs?: Pick<RentReceipt, 'year' | 'month'>
   onClose: () => void
   onSave: (values: DocValues) => Promise<void>
   onDelete?: () => Promise<void>
   addFile: (file: File) => Promise<StoredFile>
-}) {
+}
+
+export function DocumentDialog({ open, title, subtitle, ...options }: DocumentOptions & { open: boolean; title: string; subtitle?: string }) {
   return (
-    <Dialog open={open} onClose={onClose} title={title} subtitle={subtitle}>
-      {open && (
-        <DocumentForm
-          initial={initial}
-          defaultAmount={defaultAmount}
-          expectedAmount={expectedAmount}
-          downloadAs={downloadAs}
-          onClose={onClose}
-          onSave={onSave}
-          onDelete={onDelete}
-          addFile={addFile}
-        />
-      )}
+    <Dialog open={open} onClose={options.onClose} title={title} subtitle={subtitle}>
+      {open && <DocumentForm {...options} />}
     </Dialog>
   )
 }
@@ -322,42 +309,44 @@ function DocumentForm({
   initial,
   defaultAmount,
   expectedAmount,
+  service,
+  maxFiles = 1,
   downloadAs,
   onClose,
   onSave,
   onDelete,
   addFile,
-}: {
-  initial: DocValues | null
-  defaultAmount: number | null
-  expectedAmount?: number | null
-  downloadAs?: Pick<RentReceipt, 'year' | 'month'>
-  onClose: () => void
-  onSave: (values: DocValues) => Promise<void>
-  onDelete?: () => Promise<void>
-  addFile: (file: File) => Promise<StoredFile>
-}) {
+}: DocumentOptions) {
   const { t, formatMoney } = useI18n()
   const id = useId()
   const today = todayIso()
-  const [file, setFile] = useState<StoredFile | null>(initial?.file ?? null)
+  const [files, setFiles] = useState<StoredFile[]>(initial?.files ?? [])
   const [amount, setAmount] = useState(fromNumber(initial ? initial.amount : defaultAmount))
+  const [serviceText, setServiceText] = useState(fromNumber(initial ? initial.serviceCharge : (service?.defaultAmount ?? null)))
   const [paidOn, setPaidOn] = useState(initial ? (initial.paidOn ?? '') : today)
   const [note, setNote] = useState(initial?.note ?? '')
   const [busy, setBusy] = useState<'file' | 'save' | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const amountInvalid = amount.trim() !== '' && toNumber(amount) === null
-  const dateInvalid = paidOn !== '' && paidOn > today
   const entered = toNumber(amount)
+  const amountInvalid = amount.trim() !== '' && entered === null
+  const serviceAmount = service ? toNumber(serviceText) : null
+  const serviceInvalid = !!service && serviceText.trim() !== '' && (serviceAmount === null || serviceAmount > (entered ?? 0))
+  const dateInvalid = paidOn !== '' && paidOn > today
   const gap = entered !== null && expectedAmount != null ? entered - expectedAmount : 0
+  const invalid = amountInvalid || serviceInvalid || dateInvalid
 
   async function pick(list: FileList | null) {
-    const picked = list?.[0]
-    if (!picked) return
+    // A single copy is replaced by the new pick; pages are added until the limit.
+    const room = maxFiles === 1 ? 1 : maxFiles - files.length
+    const picked = Array.from(list ?? []).slice(0, room)
+    if (!picked.length) return
     setFileError(null)
     setBusy('file')
     try {
-      setFile(await addFile(picked))
+      for (const file of picked) {
+        const stored = await addFile(file)
+        setFiles((cur) => (maxFiles === 1 ? [stored] : [...cur, stored]))
+      }
     } catch (error) {
       setFileError(
         error instanceof ReceiptFileError ? t(error.reason === 'type' ? 'rentFileType' : 'rentFileTooBig') : t('rentStorageError'),
@@ -372,22 +361,23 @@ function DocumentForm({
       className="grid grid-cols-1 gap-4"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (amountInvalid || dateInvalid) return
+        if (invalid) return
         setBusy('save')
         try {
-          await onSave({ amount: toNumber(amount), paidOn: paidOn || null, note: note.trim(), file })
+          await onSave({ amount: entered, serviceCharge: serviceAmount || null, paidOn: paidOn || null, note: note.trim(), files })
         } finally {
           setBusy(null)
         }
       }}
     >
       <FilePicker
-        file={file}
-        downloadName={file ? friendlyName(file, downloadAs) : ''}
+        files={files}
+        maxFiles={maxFiles}
+        downloadName={(file, page) => friendlyName(file, downloadAs, page)}
         loading={busy === 'file'}
         error={fileError}
         onPick={pick}
-        onRemove={() => setFile(null)}
+        onRemove={(file) => setFiles((cur) => cur.filter((f) => f.id !== file.id))}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field>
@@ -400,6 +390,19 @@ function DocumentForm({
             onChange={(e) => setAmount(e.target.value)}
           />
         </Field>
+        {service && (
+          <Field>
+            <Label htmlFor={`${id}-service`}>{t('rentReceiptService')}</Label>
+            <Input
+              id={`${id}-service`}
+              inputMode="decimal"
+              value={serviceText}
+              placeholder="0"
+              aria-invalid={serviceInvalid}
+              onChange={(e) => setServiceText(e.target.value)}
+            />
+          </Field>
+        )}
         <Field>
           <Label htmlFor={`${id}-paid`}>{t('paidOn')}</Label>
           <Input
@@ -412,10 +415,17 @@ function DocumentForm({
           />
         </Field>
       </div>
-      {gap !== 0 && expectedAmount != null && (
-        <FieldMessage tone="warn" className="-mt-2" role="status">
-          {t(gap < 0 ? 'rentAmountShort' : 'rentAmountOver', { gap: formatMoney(Math.abs(gap)), rent: formatMoney(expectedAmount) })}
+      {serviceInvalid ? (
+        <FieldMessage tone="error" className="-mt-2" role="alert">
+          {t('rentReceiptServiceTooBig')}
         </FieldMessage>
+      ) : (
+        gap !== 0 &&
+        expectedAmount != null && (
+          <FieldMessage tone="warn" className="-mt-2" role="status">
+            {t(gap < 0 ? 'rentAmountShort' : 'rentAmountOver', { gap: formatMoney(Math.abs(gap)), rent: formatMoney(expectedAmount) })}
+          </FieldMessage>
+        )
       )}
       <Field>
         <Label htmlFor={`${id}-note`}>{t('rentNote')}</Label>
@@ -436,7 +446,7 @@ function DocumentForm({
         <Button type="button" variant="outline" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button type="submit" disabled={busy !== null || amountInvalid || dateInvalid}>
+        <Button type="submit" disabled={busy !== null || invalid}>
           {t('save')}
         </Button>
       </DialogFooter>
@@ -444,27 +454,29 @@ function DocumentForm({
   )
 }
 
-/** Preview of the saved copy with take-photo / choose-file buttons. */
+/** Previews of the saved copy, page by page, with take-photo / choose-file buttons. */
 function FilePicker({
-  file,
+  files,
+  maxFiles,
   downloadName,
   loading,
   error,
   onPick,
   onRemove,
 }: {
-  file: StoredFile | null
-  downloadName: string
+  files: StoredFile[]
+  maxFiles: number
+  downloadName: (file: StoredFile, page: number) => string
   loading: boolean
   error: string | null
   onPick: (files: FileList | null) => void
-  onRemove: () => void
+  onRemove: (file: StoredFile) => void
 }) {
   const { t } = useI18n()
-  const url = useFileUrl(file)
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const isImage = file?.type.startsWith('image/') && file.type !== 'image/heic' && file.type !== 'image/heif'
+  const pages = maxFiles > 1
+  const full = pages && files.length >= maxFiles
 
   const inputs = (
     <>
@@ -483,6 +495,7 @@ function FilePicker({
         ref={fileRef}
         type="file"
         accept="image/*,application/pdf,.pdf,.heic"
+        multiple={pages}
         hidden
         onChange={(e) => {
           onPick(e.target.files)
@@ -492,52 +505,30 @@ function FilePicker({
     </>
   )
   const pickButtons = (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => cameraRef.current?.click()}>
         <Camera /> {t('rentTakePhoto')}
       </Button>
       <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => fileRef.current?.click()}>
-        <ImagePlus /> {file ? t('rentReplaceFile') : t('rentChooseFile')}
+        <ImagePlus /> {files.length === 0 ? t('rentChooseFile') : pages ? t('rentAddPage') : t('rentReplaceFile')}
       </Button>
+      {loading && files.length > 0 && <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-label={t('rentPreparing')} />}
     </div>
   )
 
   return (
     <div className="grid grid-cols-1 gap-2">
       {inputs}
-      {file ? (
-        <div className="overflow-hidden rounded-lg border bg-muted/40">
-          {isImage && url ? (
-            <a href={url} target="_blank" rel="noopener" className="block bg-muted">
-              <img src={url} alt={t('rentCopyAlt')} className="mx-auto max-h-72 w-full object-contain" />
-            </a>
-          ) : (
-            <div className="flex items-center gap-3 p-4">
-              <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="min-w-0 truncate text-sm font-medium">{file.name}</span>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-1 border-t bg-card px-2 py-1.5">
-            {url && (
-              <>
-                <Button asChild variant="ghost" size="xs">
-                  <a href={url} target="_blank" rel="noopener">
-                    <ExternalLink /> {t('rentOpenFile')}
-                  </a>
-                </Button>
-                <Button asChild variant="ghost" size="xs">
-                  <a href={url} download={downloadName}>
-                    <Download /> {t('rentDownload')}
-                  </a>
-                </Button>
-              </>
-            )}
-            <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={onRemove}>
-              <X /> {t('rentRemoveFile')}
-            </Button>
-          </div>
-        </div>
-      ) : (
+      {files.map((file, page) => (
+        <FilePreview
+          key={file.id}
+          file={file}
+          label={pages && files.length > 1 ? t('rentPdfPage', { page: page + 1 }) : undefined}
+          downloadName={downloadName(file, page)}
+          onRemove={() => onRemove(file)}
+        />
+      ))}
+      {files.length === 0 && (
         <div className="grid place-items-center gap-3 rounded-lg border-2 border-dashed bg-muted/40 px-4 py-6 text-center">
           {loading ? (
             <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-label={t('rentPreparing')} />
@@ -547,10 +538,50 @@ function FilePicker({
           {pickButtons}
         </div>
       )}
-      {file && pickButtons}
+      {files.length > 0 && !full && pickButtons}
       <FieldMessage tone={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>
-        {error ?? t('rentFileHint')}
+        {error ?? (pages ? t('rentFileHintPages', { max: maxFiles }) : t('rentFileHint'))}
       </FieldMessage>
+    </div>
+  )
+}
+
+function FilePreview({ file, label, downloadName, onRemove }: { file: StoredFile; label?: string; downloadName: string; onRemove: () => void }) {
+  const { t } = useI18n()
+  const url = useFileUrl(file)
+  const isImage = file.type.startsWith('image/') && file.type !== 'image/heic' && file.type !== 'image/heif'
+  return (
+    <div className="overflow-hidden rounded-lg border bg-muted/40">
+      {isImage && url ? (
+        <a href={url} target="_blank" rel="noopener" className="block bg-muted">
+          <img src={url} alt={label ?? t('rentCopyAlt')} className="mx-auto max-h-72 w-full object-contain" />
+        </a>
+      ) : (
+        <div className="flex items-center gap-3 p-4">
+          <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate text-sm font-medium">{file.name}</span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1 border-t bg-card px-2 py-1.5">
+        {label && <span className="px-1 text-xs font-medium text-muted-foreground">{label}</span>}
+        {url && (
+          <>
+            <Button asChild variant="ghost" size="xs">
+              <a href={url} target="_blank" rel="noopener">
+                <ExternalLink /> {t('rentOpenFile')}
+              </a>
+            </Button>
+            <Button asChild variant="ghost" size="xs">
+              <a href={url} download={downloadName}>
+                <Download /> {t('rentDownload')}
+              </a>
+            </Button>
+          </>
+        )}
+        <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={onRemove}>
+          <X /> {t('rentRemoveFile')}
+        </Button>
+      </div>
     </div>
   )
 }

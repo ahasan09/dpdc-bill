@@ -43,14 +43,20 @@ export interface RentHome {
   /** yyyy-mm-dd the advance was paid */
   advancePaidOn: string | null
   advanceNote: string
-  advanceFile: StoredFile | null
+  /** The advance copy, page by page (the receipt or agreement often has two sides). */
+  advanceFiles: StoredFile[]
 }
+
+/** Pages the advance copy can hold. */
+export const MAX_ADVANCE_FILES = 6
 
 export interface RentReceipt {
   id: string
   year: number
   month: number
   amount: number | null
+  /** the part of amount that is service charge, taka; null when the receipt doesn't split it */
+  serviceCharge: number | null
   /** yyyy-mm-dd */
   paidOn: string | null
   note: string
@@ -81,7 +87,7 @@ export const EMPTY_HOME: RentHome = {
   advance: null,
   advancePaidOn: null,
   advanceNote: '',
-  advanceFile: null,
+  advanceFiles: [],
 }
 
 /** A backup older than this is worth a nudge. */
@@ -123,6 +129,15 @@ function toPastRents(v: unknown): PastRent[] {
     .slice(-50)
 }
 
+/** The advance copy's pages; homes saved before it could hold several have a single `advanceFile`. */
+function toAdvanceFiles(v: Record<string, unknown>): StoredFile[] {
+  const seen = new Set<string>()
+  return (Array.isArray(v.advanceFiles) ? v.advanceFiles : [v.advanceFile])
+    .map(toFile)
+    .filter((f): f is StoredFile => f !== null && !seen.has(f.id) && !!seen.add(f.id))
+    .slice(0, MAX_ADVANCE_FILES)
+}
+
 function toHome(v: unknown): RentHome | null {
   if (!isObj(v)) return null
   return {
@@ -137,7 +152,7 @@ function toHome(v: unknown): RentHome | null {
     advance: money(v.advance),
     advancePaidOn: date(v.advancePaidOn),
     advanceNote: str(v.advanceNote, 500),
-    advanceFile: toFile(v.advanceFile),
+    advanceFiles: toAdvanceFiles(v),
   }
 }
 
@@ -151,6 +166,7 @@ function toReceipt(v: unknown): RentReceipt | null {
     year,
     month,
     amount: money(v.amount),
+    serviceCharge: money(v.serviceCharge),
     paidOn: date(v.paidOn),
     note: str(v.note, 500),
     file: toFile(v.file),
@@ -215,6 +231,15 @@ export function changeRent(home: RentHome, from: YearMonth, next: RentTerms): Re
   return { ...home, ...next, pastRents }
 }
 
+/** A rent change that is saved but hasn't started yet: the month it starts with and the rent from then. */
+export function upcomingRent(home: Pick<RentHome, 'monthlyRent' | 'serviceCharge' | 'pastRents'>, today: string): (RentTerms & { from: YearMonth }) | null {
+  const now = ymIndex({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })
+  const current = home.pastRents.find((p) => ymIndex(p.until) >= now)
+  if (!current) return null
+  const from = fromIndex(ymIndex(current.until) + 1)
+  return { from, ...rentFor(home, from.year, from.month) }
+}
+
 /** How far a receipt is from that month's rent: negative when short, null when either isn't known. */
 export function amountGap(data: RentData, receipt: Pick<RentReceipt, 'year' | 'month' | 'amount'>): number | null {
   const expected = data.home ? rentFor(data.home, receipt.year, receipt.month).monthlyRent : null
@@ -233,6 +258,12 @@ export function dueDate(dueDay: number, year: number, month: number): string {
 export function daysUntil(iso: string, today: string): number {
   const utc = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)))
   return Math.round((utc(iso) - utc(today)) / 86_400_000)
+}
+
+/** yyyy-mm-dd `months` after `iso`, staying in the month it lands in (31 Dec + 2 months is 28 Feb). */
+export function addMonthsToDate(iso: string, months: number): string {
+  const target = fromIndex(ymIndex({ year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) }) + months)
+  return dueDate(Number(iso.slice(8, 10)), target.year, target.month)
 }
 
 /** Whether to remind about a backup: there is something to lose and no recent backup of it. */
@@ -258,7 +289,7 @@ export function removeReceipt(data: RentData, id: string): RentData {
 /** Every file id the data points at, so files nothing uses can be cleaned up. */
 export function fileIds(data: RentData): Set<string> {
   const ids = new Set<string>()
-  if (data.home?.advanceFile) ids.add(data.home.advanceFile.id)
+  for (const f of data.home?.advanceFiles ?? []) ids.add(f.id)
   for (const r of data.receipts) if (r.file) ids.add(r.file.id)
   return ids
 }
@@ -331,10 +362,11 @@ const EXT: Record<string, string> = {
   'application/pdf': 'pdf',
 }
 
-/** A readable name for downloads and backups: "rent-2026-01.jpg", "advance.pdf". */
-export function friendlyName(file: StoredFile, receipt?: Pick<RentReceipt, 'year' | 'month'>): string {
+/** A readable name for downloads and backups: "rent-2026-01.jpg", "advance.pdf", "advance-2.jpg" for its second page. */
+export function friendlyName(file: StoredFile, receipt?: Pick<RentReceipt, 'year' | 'month'>, page = 0): string {
   const ext = EXT[file.type] ?? 'bin'
-  return receipt ? `rent-${receipt.year}-${String(receipt.month).padStart(2, '0')}.${ext}` : `advance.${ext}`
+  if (receipt) return `rent-${receipt.year}-${String(receipt.month).padStart(2, '0')}.${ext}`
+  return page > 0 ? `advance-${page + 1}.${ext}` : `advance.${ext}`
 }
 
 /* ---------- Filing several pages (one scanned PDF) at once ---------- */
@@ -357,6 +389,13 @@ export function receiptMonths(data: RentData, today: string): YearMonth[] {
   const out: YearMonth[] = []
   for (let m = from; m.year * 12 + m.month <= now.year * 12 + now.month; m = addMonths(m, 1)) out.push(m)
   return out
+}
+
+/** Months a new rent can start with, oldest first: the receipt months and the year ahead. */
+export function rentChangeMonths(data: RentData, today: string): YearMonth[] {
+  const months = receiptMonths(data, today)
+  const now = months.at(-1) ?? { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }
+  return [...months, ...Array.from({ length: 12 }, (_, i) => addMonths(now, i + 1))]
 }
 
 /** Where page 1 goes by default: the oldest month with no receipt, else this month. */

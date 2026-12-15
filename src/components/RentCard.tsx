@@ -1,4 +1,5 @@
 import {
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -16,31 +17,38 @@ import {
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useFileUrl, useRent } from '../hooks/useRent'
+import { buildReminderIcs, downloadFile } from '../lib/calendar'
 import { useI18n } from '../lib/i18n'
 import {
+  addMonthsToDate,
   amountGap,
   backupIsStale,
   daysUntil,
   dueDate,
   EMPTY_HOME,
+  MAX_ADVANCE_FILES,
   monthState,
   receiptFor,
-  receiptMonths,
   removeReceipt,
   rentBreakdown,
+  rentChangeMonths,
   rentFor,
   rentYears,
+  upcomingRent,
   upsertReceipt,
   yearSummary,
+  type RentHome,
   type RentReceipt,
   type StoredFile,
 } from '../lib/rent'
 import { BackupError } from '../lib/rentBackup'
 import { newId, todayIso } from '../lib/userData'
+import { Dialog } from './Dialog'
 import { DocumentDialog, HomeDialog, type DocValues, type HomeDetails } from './RentDialogs'
 import { RentPdfDialog, type FiledPage } from './RentPdfDialog'
 import { useToast } from './Toast'
 import { Button } from './ui/button'
+import { DialogFooter } from './ui/dialog'
 import { Card, CardHeader, CardTitle } from './ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { Skeleton } from './ui/skeleton'
@@ -51,7 +59,7 @@ const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd', other:
 /** 10 → "10th" */
 const ordinal = (n: number) => `${n}${SUFFIX[ORDINALS.select(n)] ?? 'th'}`
 
-type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'month'; year: number; month: number } | null
+type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'terms' } | { kind: 'month'; year: number; month: number } | null
 
 /** House rent: the home, its advance copy, and a receipt for each month. Stored only on this device. */
 export function RentCard() {
@@ -68,10 +76,15 @@ export function RentCard() {
   const [pdf, setPdf] = useState<File | null>(null)
 
   const home = data.home
-  const split = home ? rentBreakdown(home) : null
+  // What is paid this month; a saved rise that starts later is shown separately until then.
+  const nowRent = home ? rentFor(home, Number(today.slice(0, 4)), Number(today.slice(5, 7))) : null
+  const split = nowRent ? rentBreakdown(nowRent) : null
+  const nextRent = home ? upcomingRent(home, today) : null
+  const dueDayText = home ? (lang === 'en' ? ordinal(home.dueDay) : formatNumber(home.dueDay)) : ''
   const summary = yearSummary(data, year, today)
   const openReceipt = open?.kind === 'month' ? receiptFor(data, open.year, open.month) : undefined
-  const openRent = open?.kind === 'month' && home ? rentFor(home, open.year, open.month).monthlyRent : null
+  const openTerms = open?.kind === 'month' && home ? rentFor(home, open.year, open.month) : null
+  const openRent = openTerms?.monthlyRent ?? null
   const [openedAt] = useState(() => Date.now())
   const backupStale = backupIsStale(data, openedAt)
 
@@ -95,7 +108,7 @@ export function RentCard() {
     const ok = await save(
       (d) => ({
         ...d,
-        home: { ...(d.home ?? EMPTY_HOME), advance: v.amount, advancePaidOn: v.paidOn, advanceNote: v.note, advanceFile: v.file },
+        home: { ...(d.home ?? EMPTY_HOME), advance: v.amount, advancePaidOn: v.paidOn, advanceNote: v.note, advanceFiles: v.files },
       }),
       t('rentSaved'),
     )
@@ -109,9 +122,10 @@ export function RentCard() {
       year,
       month,
       amount: v.amount,
+      serviceCharge: v.serviceCharge,
       paidOn: v.paidOn,
       note: v.note,
-      file: v.file,
+      file: v.files[0] ?? null,
       addedAt: existing?.addedAt ?? Date.now(),
     }
     if (await save((d) => upsertReceipt(d, receipt), t('rentSaved'))) setOpen(null)
@@ -136,11 +150,13 @@ export function RentCard() {
       (d) =>
         stored.reduce((acc, { page, file }) => {
           const existing = receiptFor(acc, page.month.year, page.month.month)
+          const rent = acc.home ? rentFor(acc.home, page.month.year, page.month.month) : null
           return upsertReceipt(acc, {
             id: existing?.id ?? newId(),
             year: page.month.year,
             month: page.month.month,
-            amount: existing ? existing.amount : acc.home ? rentFor(acc.home, page.month.year, page.month.month).monthlyRent : null,
+            amount: existing ? existing.amount : (rent?.monthlyRent ?? null),
+            serviceCharge: existing ? existing.serviceCharge : (rent?.serviceCharge ?? null),
             paidOn: existing?.paidOn ?? null,
             note: existing?.note ?? '',
             file,
@@ -176,6 +192,19 @@ export function RentCard() {
     }
   }
 
+  /** A calendar file with a repeating "pay the rent" event on the due day. */
+  function addReminder() {
+    if (!home) return
+    const appUrl = window.location.origin + window.location.pathname
+    const title = home.name ? t('rentReminderTitleFor', { name: home.name }) : t('rentReminderTitle')
+    downloadFile(
+      'rent-reminder.ics',
+      buildReminderIcs({ day: home.dueDay, title, description: `${t('rentDueBy', { day: dueDayText })}. ${appUrl}#rent`, url: `${appUrl}#rent` }),
+      'text/calendar',
+    )
+    toast(t('reminderDownloaded'))
+  }
+
   const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -188,6 +217,9 @@ export function RentCard() {
           <>
             <DropdownMenuItem onSelect={() => setOpen({ kind: 'home' })}>
               <Pencil /> {t('rentEditHome')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={addReminder}>
+              <CalendarPlus /> {t('rentReminder')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>
@@ -268,7 +300,7 @@ export function RentCard() {
                 <dl className="grid grid-cols-2 content-start gap-x-3 gap-y-2.5 rounded-lg border p-3.5 text-sm tabular">
                   <div>
                     <dt className="text-xs text-muted-foreground">{t('rentMonthly')}</dt>
-                    <dd className="text-lg font-semibold">{home.monthlyRent != null ? formatMoney(home.monthlyRent) : '—'}</dd>
+                    <dd className="text-lg font-semibold">{nowRent?.monthlyRent != null ? formatMoney(nowRent.monthlyRent) : '—'}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">{t('rentAdvance')}</dt>
@@ -282,6 +314,14 @@ export function RentCard() {
                       </dd>
                     </div>
                   )}
+                  {nextRent?.monthlyRent != null && (
+                    <div className="col-span-2">
+                      <dt className="sr-only">{t('rentChangeFrom')}</dt>
+                      <dd className="text-xs font-medium text-warning">
+                        {t('rentUpcoming', { rent: formatMoney(nextRent.monthlyRent), month: formatPeriod(nextRent.from.year, nextRent.from.month) })}
+                      </dd>
+                    </div>
+                  )}
                   <div className="col-span-2">
                     <dt className="sr-only">{t('rentStart')}</dt>
                     <dd className="text-xs text-muted-foreground">
@@ -291,21 +331,28 @@ export function RentCard() {
                   <div className="col-span-2">
                     <dt className="sr-only">{t('rentDueDay')}</dt>
                     <dd className="text-xs text-muted-foreground">
-                      {t('rentDueBy', { day: lang === 'en' ? ordinal(home.dueDay) : formatNumber(home.dueDay) })}
+                      {t('rentDueBy', { day: dueDayText })}
                       {home.noticeMonths != null && ` · ${t('rentNoticeLine', { count: home.noticeMonths })}`}
                     </dd>
                   </div>
-                  {home.terms && (
-                    <div className="col-span-2">
+                  {(home.terms || home.noticeMonths != null) && (
+                    <div className="col-span-2 min-w-0">
                       <dt className="sr-only">{t('rentTerms')}</dt>
-                      <dd className="truncate text-xs text-muted-foreground" title={home.terms}>
-                        {home.terms}
+                      <dd className="flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+                        {home.terms && <span className="min-w-0 truncate">{home.terms}</span>}
+                        <button
+                          type="button"
+                          className="shrink-0 font-medium text-foreground underline underline-offset-4"
+                          onClick={() => setOpen({ kind: 'terms' })}
+                        >
+                          {t('rentViewTerms')}
+                        </button>
                       </dd>
                     </div>
                   )}
                 </dl>
                 <AdvanceTile
-                  file={home.advanceFile}
+                  files={home.advanceFiles}
                   paidOn={home.advancePaidOn}
                   onOpen={() => setOpen({ kind: 'advance' })}
                 />
@@ -385,18 +432,37 @@ export function RentCard() {
 
       <RentPdfDialog file={pdf} data={data} onClose={() => setPdf(null)} onSave={savePages} />
 
-      <HomeDialog open={open?.kind === 'home'} home={home} months={receiptMonths(data, today)} onClose={() => setOpen(null)} onSave={saveHome} />
+      <HomeDialog
+        open={open?.kind === 'home'}
+        home={home}
+        months={rentChangeMonths(data, today)}
+        thisMonth={today.slice(0, 7)}
+        onClose={() => setOpen(null)}
+        onSave={saveHome}
+      />
+
+      {home && (
+        <TermsDialog
+          open={open?.kind === 'terms'}
+          home={home}
+          dueDayText={dueDayText}
+          today={today}
+          onClose={() => setOpen(null)}
+          onEdit={() => setOpen({ kind: 'home' })}
+        />
+      )}
 
       <DocumentDialog
         open={open?.kind === 'advance'}
         title={t('rentAdvanceCopy')}
         subtitle={home?.name || undefined}
         initial={
-          home && (home.advance != null || home.advanceFile || home.advancePaidOn)
-            ? { amount: home.advance, paidOn: home.advancePaidOn, note: home.advanceNote, file: home.advanceFile }
+          home && (home.advance != null || home.advanceFiles.length > 0 || home.advancePaidOn)
+            ? { amount: home.advance, serviceCharge: null, paidOn: home.advancePaidOn, note: home.advanceNote, files: home.advanceFiles }
             : null
         }
         defaultAmount={null}
+        maxFiles={MAX_ADVANCE_FILES}
         onClose={() => setOpen(null)}
         onSave={saveAdvance}
         addFile={addFile}
@@ -406,9 +472,25 @@ export function RentCard() {
         open={open?.kind === 'month'}
         title={t('rentReceiptTitle')}
         subtitle={open?.kind === 'month' ? formatPeriod(open.year, open.month) : undefined}
-        initial={openReceipt ? { amount: openReceipt.amount, paidOn: openReceipt.paidOn, note: openReceipt.note, file: openReceipt.file } : null}
+        initial={
+          openReceipt
+            ? {
+                amount: openReceipt.amount,
+                serviceCharge: openReceipt.serviceCharge,
+                paidOn: openReceipt.paidOn,
+                note: openReceipt.note,
+                files: openReceipt.file ? [openReceipt.file] : [],
+              }
+            : null
+        }
         defaultAmount={openRent}
         expectedAmount={openRent}
+        // Only homes that split out a service charge are asked for it on the receipt.
+        service={
+          openTerms?.serviceCharge != null || openReceipt?.serviceCharge != null
+            ? { defaultAmount: openTerms?.serviceCharge ?? null }
+            : undefined
+        }
         downloadAs={open?.kind === 'month' ? open : undefined}
         onClose={() => setOpen(null)}
         onSave={(v) => (open?.kind === 'month' ? saveMonth(open.year, open.month, v) : Promise.resolve())}
@@ -430,8 +512,53 @@ function Thumb({ file, className }: { file: StoredFile; className?: string }) {
   )
 }
 
-function AdvanceTile({ file, paidOn, onOpen }: { file: StoredFile | null; paidOn: string | null; onOpen: () => void }) {
+/** The agreement in full: when the rent is due, the notice to give, and the other terms as written. */
+function TermsDialog({
+  open,
+  home,
+  dueDayText,
+  today,
+  onClose,
+  onEdit,
+}: {
+  open: boolean
+  home: RentHome
+  dueDayText: string
+  today: string
+  onClose: () => void
+  onEdit: () => void
+}) {
   const { t, formatDate } = useI18n()
+  return (
+    <Dialog open={open} onClose={onClose} title={t('rentTermsTitle')} subtitle={home.name || undefined}>
+      <div className="grid grid-cols-1 gap-3 text-sm">
+        <p>{t('rentDueBy', { day: dueDayText })}</p>
+        {home.noticeMonths != null && (
+          <p>
+            {t('rentNoticeLine', { count: home.noticeMonths })}
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              {t('rentNoticeToday', { date: formatDate(addMonthsToDate(today, home.noticeMonths)) })}
+            </span>
+          </p>
+        )}
+        {home.terms && <p className="whitespace-pre-wrap rounded-lg border bg-muted/40 p-3 leading-relaxed">{home.terms}</p>}
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onEdit}>
+          <Pencil /> {t('edit')}
+        </Button>
+        <Button type="button" onClick={onClose}>
+          {t('close')}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
+function AdvanceTile({ files, paidOn, onOpen }: { files: StoredFile[]; paidOn: string | null; onOpen: () => void }) {
+  const { t, formatDate } = useI18n()
+  const file = files[0] ?? null
+  const status = file ? (paidOn ? t('rentPaidDate', { date: formatDate(paidOn) }) : t('rentTapToView')) : t('rentAdvanceHint')
   return (
     <button
       type="button"
@@ -451,7 +578,7 @@ function AdvanceTile({ file, paidOn, onOpen }: { file: StoredFile | null; paidOn
       <span className="grid min-w-0 gap-0.5">
         <span className="text-sm font-semibold">{file ? t('rentAdvanceCopy') : t('rentAddAdvance')}</span>
         <span className="text-xs text-muted-foreground">
-          {file ? (paidOn ? t('rentPaidDate', { date: formatDate(paidOn) }) : t('rentTapToView')) : t('rentAdvanceHint')}
+          {files.length > 1 ? `${status} · ${t('rentPageCount', { count: files.length })}` : status}
         </span>
       </span>
     </button>

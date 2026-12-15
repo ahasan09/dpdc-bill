@@ -8,6 +8,7 @@ import {
   fileIds,
   friendlyName,
   monthState,
+  addMonthsToDate,
   amountGap,
   backupIsStale,
   changeRent,
@@ -15,7 +16,9 @@ import {
   dueDate,
   removeReceipt,
   rentBreakdown,
+  rentChangeMonths,
   rentFor,
+  upcomingRent,
   rentYears,
   sanitizeRentData,
   upsertReceipt,
@@ -33,6 +36,7 @@ const receipt = (year: number, month: number, extra: Partial<RentReceipt> = {}):
   year,
   month,
   amount: 25000,
+  serviceCharge: null,
   paidOn: `${year}-${String(month).padStart(2, '0')}-05`,
   note: '',
   file: jpg(`f-${year}-${month}`),
@@ -51,13 +55,13 @@ const home = {
   advance: 50000,
   advancePaidOn: '2025-03-01',
   advanceNote: '',
-  advanceFile: jpg('adv'),
+  advanceFiles: [jpg('adv')],
 }
 
 describe('rent data', () => {
   it('keeps one receipt per month, newest first, and drops broken records', () => {
     const data = sanitizeRentData({
-      home: { ...home, monthlyRent: -5, advanceFile: { id: 'x', type: 'text/html' } },
+      home: { ...home, monthlyRent: -5, advanceFiles: [{ id: 'x', type: 'text/html' }, jpg('p2'), jpg('p2')] },
       receipts: [receipt(2026, 1), receipt(2026, 3), { ...receipt(2026, 1), id: 'dup' }, { id: 'bad', year: 2026, month: 13 }, null],
     })
     expect(data.receipts.map((r) => [r.year, r.month])).toEqual([
@@ -65,7 +69,11 @@ describe('rent data', () => {
       [2026, 1],
     ])
     expect(data.home?.monthlyRent).toBeNull()
-    expect(data.home?.advanceFile).toBeNull()
+    expect(data.home?.advanceFiles.map((f) => f.id)).toEqual(['p2'])
+    // a home saved when the advance copy was a single file keeps it as page 1
+    const { advanceFiles: _pages, ...old } = home
+    expect(sanitizeRentData({ home: { ...old, advanceFile: jpg('one') }, receipts: [] }).home?.advanceFiles).toEqual([jpg('one')])
+    expect(sanitizeRentData({ home: { ...old, advanceFile: null }, receipts: [] }).home?.advanceFiles).toEqual([])
     expect(sanitizeRentData('nope')).toEqual(EMPTY_RENT)
   })
 
@@ -135,6 +143,24 @@ describe('rent data', () => {
     expect(stored.home?.pastRents).toEqual(h.pastRents)
   })
 
+  it('knows about a rent change that has not started yet', () => {
+    const today = '2026-12-15'
+    expect(upcomingRent(home, today)).toBeNull()
+    const h = changeRent(home, { year: 2027, month: 2 }, { monthlyRent: 36000, serviceCharge: 4000 })
+    expect(rentFor(h, 2026, 12).monthlyRent).toBe(25000)
+    expect(upcomingRent(h, today)).toEqual({ from: { year: 2027, month: 2 }, monthlyRent: 36000, serviceCharge: 4000 })
+    expect(upcomingRent(h, '2027-02-01')).toBeNull()
+    const data: RentData = { version: 1, home: { ...home, startDate: '2026-11-01' }, receipts: [], lastBackupAt: null }
+    const months = rentChangeMonths(data, today)
+    expect([months[0], months[1], months.at(-1), months.length]).toEqual([{ year: 2026, month: 11 }, { year: 2026, month: 12 }, { year: 2027, month: 12 }, 14])
+  })
+
+  it('works out the date a notice given today runs to', () => {
+    expect(addMonthsToDate('2026-12-15', 2)).toBe('2027-02-15')
+    expect(addMonthsToDate('2026-12-31', 2)).toBe('2027-02-28')
+    expect(addMonthsToDate('2026-12-15', 0)).toBe('2026-12-15')
+  })
+
   it('spots a receipt that is not for that month’s rent', () => {
     const h = changeRent(home, { year: 2026, month: 7 }, { monthlyRent: 34000, serviceCharge: 4000 })
     const data: RentData = {
@@ -195,23 +221,28 @@ describe('zip', () => {
 })
 
 describe('rent backup', () => {
-  const data: RentData = { version: 1, home, receipts: [receipt(2026, 2, { file: null }), receipt(2026, 1)], lastBackupAt: null }
-  const bytes: Record<string, Uint8Array> = { adv: new Uint8Array([1]), 'f-2026-1': new Uint8Array([2, 2]) }
+  const data: RentData = {
+    version: 1,
+    home: { ...home, advanceFiles: [jpg('adv'), jpg('adv2')] },
+    receipts: [receipt(2026, 2, { file: null }), receipt(2026, 1)],
+    lastBackupAt: null,
+  }
+  const bytes: Record<string, Uint8Array> = { adv: new Uint8Array([1]), adv2: new Uint8Array([3]), 'f-2026-1': new Uint8Array([2, 2]) }
   const read = async (id: string) => (bytes[id] ? new Blob([bytes[id] as BlobPart]) : null)
 
   it('round-trips the data and every file', async () => {
     const zip = await buildBackup(data, read, new Date(2026, 11, 8))
-    expect(readZip(zip).map((e) => e.name)).toEqual(['rent.json', 'receipts/advance.jpg', 'receipts/rent-2026-01.jpg'])
+    expect(readZip(zip).map((e) => e.name)).toEqual(['rent.json', 'receipts/advance.jpg', 'receipts/advance-2.jpg', 'receipts/rent-2026-01.jpg'])
     const back = readBackup(zip)
     expect(back.data).toEqual(data)
-    expect([...back.files.keys()].sort()).toEqual(['adv', 'f-2026-1'])
+    expect([...back.files.keys()].sort()).toEqual(['adv', 'adv2', 'f-2026-1'])
     expect(new Uint8Array(await back.files.get('f-2026-1')!.arrayBuffer())).toEqual(bytes['f-2026-1'])
     expect(back.files.get('adv')!.type).toBe('image/jpeg')
   })
 
   it('keeps a record whose file is missing, without the file link', async () => {
     const zip = await buildBackup(data, async (id) => (id === 'adv' ? null : read(id)))
-    expect(readBackup(zip).data.home?.advanceFile).toBeNull()
+    expect(readBackup(zip).data.home?.advanceFiles.map((f) => f.id)).toEqual(['adv2'])
   })
 
   it('refuses a zip that is not a backup', () => {
