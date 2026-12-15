@@ -8,7 +8,14 @@ import {
   fileIds,
   friendlyName,
   monthState,
+  amountGap,
+  backupIsStale,
+  changeRent,
+  daysUntil,
+  dueDate,
   removeReceipt,
+  rentBreakdown,
+  rentFor,
   rentYears,
   sanitizeRentData,
   upsertReceipt,
@@ -35,7 +42,12 @@ const receipt = (year: number, month: number, extra: Partial<RentReceipt> = {}):
 const home = {
   name: 'Flat',
   monthlyRent: 25000,
+  serviceCharge: null,
+  pastRents: [],
   startDate: '2025-03-15',
+  dueDay: 10,
+  noticeMonths: null,
+  terms: '',
   advance: 50000,
   advancePaidOn: '2025-03-01',
   advanceNote: '',
@@ -57,6 +69,17 @@ describe('rent data', () => {
     expect(sanitizeRentData('nope')).toEqual(EMPTY_RENT)
   })
 
+  it('splits the monthly rent into house rent and service charge', () => {
+    expect(rentBreakdown({ monthlyRent: 34000, serviceCharge: 4000 })).toEqual({ rent: 30000, service: 4000 })
+    expect(rentBreakdown({ monthlyRent: 34000, serviceCharge: null })).toBeNull()
+    expect(rentBreakdown({ monthlyRent: 34000, serviceCharge: 0 })).toBeNull()
+    expect(rentBreakdown({ monthlyRent: 3000, serviceCharge: 4000 })).toBeNull()
+    expect(rentBreakdown({ monthlyRent: null, serviceCharge: 4000 })).toBeNull()
+    // data saved before the field existed
+    expect(sanitizeRentData({ home, receipts: [] }).home?.serviceCharge).toBeNull()
+    expect(sanitizeRentData({ home: { ...home, serviceCharge: 4000 }, receipts: [] }).home?.serviceCharge).toBe(4000)
+  })
+
   it('replaces the receipt for a month and removes by id', () => {
     let data: RentData = { ...EMPTY_RENT, receipts: [receipt(2026, 1)] }
     data = upsertReceipt(data, receipt(2026, 1, { id: 'new', amount: 26000 }))
@@ -69,23 +92,78 @@ describe('rent data', () => {
   })
 
   it('knows which months are paid, due, upcoming or before moving in', () => {
-    const data: RentData = { version: 1, home, receipts: [receipt(2025, 4), receipt(2025, 6)] }
+    const data: RentData = { version: 1, home, receipts: [receipt(2025, 4), receipt(2025, 6)], lastBackupAt: null }
     const today = '2025-08-10'
     expect(monthState(data, 2025, 2, today)).toBe('before')
-    expect(monthState(data, 2025, 3, today)).toBe('due') // moved in mid-March
+    expect(monthState(data, 2025, 3, today)).toBe('overdue') // moved in mid-March
     expect(monthState(data, 2025, 4, today)).toBe('paid')
-    expect(monthState(data, 2025, 8, today)).toBe('due')
+    expect(monthState(data, 2025, 8, today)).toBe('due') // the 10th is the last day to pay
+    expect(monthState(data, 2025, 8, '2025-08-11')).toBe('overdue')
     expect(monthState(data, 2025, 9, today)).toBe('upcoming')
-    expect(yearSummary(data, 2025, today)).toEqual({ paid: 2, due: 6, total: 50000, missing: 4 })
+    expect(yearSummary(data, 2025, today)).toEqual({ paid: 2, due: 6, total: 50000, missing: 3, odd: 0 })
+  })
+
+  it('works out the due date and how far away it is', () => {
+    expect(dueDate(10, 2026, 12)).toBe('2026-12-10')
+    expect(dueDate(31, 2026, 2)).toBe('2026-02-28')
+    expect(daysUntil('2026-12-10', '2026-12-07')).toBe(3)
+    expect(daysUntil('2026-12-10', '2026-12-10')).toBe(0)
+    expect(daysUntil('2026-12-10', '2027-01-02')).toBe(-23)
+    // homes saved before the due day existed are due on the 10th
+    expect(sanitizeRentData({ home: { ...home, dueDay: undefined }, receipts: [] }).home?.dueDay).toBe(10)
+    expect(sanitizeRentData({ home: { ...home, dueDay: 5 }, receipts: [] }).home?.dueDay).toBe(5)
+  })
+
+  it('remembers what the rent was when it changes', () => {
+    const ym = (year: number, month: number) => ({ year, month })
+    // 25,000 until June 2026, then 34,000 (4,000 of it service charge)
+    let h = changeRent(home, ym(2026, 7), { monthlyRent: 34000, serviceCharge: 4000 })
+    expect(h.pastRents).toEqual([{ until: ym(2026, 6), monthlyRent: 25000, serviceCharge: null }])
+    expect(rentFor(h, 2026, 6).monthlyRent).toBe(25000)
+    expect(rentFor(h, 2026, 7)).toEqual({ monthlyRent: 34000, serviceCharge: 4000 })
+    // a later rise keeps both earlier rents
+    h = changeRent(h, ym(2027, 1), { monthlyRent: 36000, serviceCharge: 4000 })
+    expect([rentFor(h, 2026, 6), rentFor(h, 2026, 12), rentFor(h, 2027, 1)].map((r) => r.monthlyRent)).toEqual([25000, 34000, 36000])
+    // a change dated before an earlier one replaces what came after it
+    h = changeRent(h, ym(2026, 5), { monthlyRent: 40000, serviceCharge: null })
+    expect(h.pastRents).toEqual([{ until: ym(2026, 4), monthlyRent: 25000, serviceCharge: null }])
+    expect(rentFor(h, 2026, 5).monthlyRent).toBe(40000)
+    // the first rent ever set has nothing to remember
+    expect(changeRent({ ...home, monthlyRent: null }, ym(2026, 7), { monthlyRent: 1, serviceCharge: null }).pastRents).toEqual([])
+    // stored history survives a reload, broken entries don't
+    const stored = sanitizeRentData({ home: { ...h, pastRents: [...h.pastRents, { until: ym(2026, 13), monthlyRent: 1 }, null] }, receipts: [] })
+    expect(stored.home?.pastRents).toEqual(h.pastRents)
+  })
+
+  it('spots a receipt that is not for that month’s rent', () => {
+    const h = changeRent(home, { year: 2026, month: 7 }, { monthlyRent: 34000, serviceCharge: 4000 })
+    const data: RentData = {
+      version: 1,
+      home: h,
+      receipts: [receipt(2026, 6), receipt(2026, 7), receipt(2026, 8, { amount: 34000 }), receipt(2026, 9, { amount: null })],
+      lastBackupAt: null,
+    }
+    expect(data.receipts.map((r) => amountGap(data, r))).toEqual([0, -9000, 0, null])
+    expect(yearSummary(data, 2026, '2026-09-05').odd).toBe(1)
+    expect(amountGap({ ...data, home: null }, receipt(2026, 7))).toBeNull()
+  })
+
+  it('nudges for a backup when there is none or it is old', () => {
+    const day = 86_400_000
+    const data: RentData = { version: 1, home, receipts: [], lastBackupAt: null }
+    expect(backupIsStale(EMPTY_RENT, 100 * day)).toBe(false)
+    expect(backupIsStale(data, 100 * day)).toBe(true)
+    expect(backupIsStale({ ...data, lastBackupAt: 80 * day }, 100 * day)).toBe(false)
+    expect(backupIsStale({ ...data, lastBackupAt: 60 * day }, 100 * day)).toBe(true)
   })
 
   it('lists years from moving in to now, and names files for download', () => {
-    const data: RentData = { version: 1, home, receipts: [] }
+    const data: RentData = { version: 1, home, receipts: [], lastBackupAt: null }
     expect(rentYears(data, '2026-12-08')).toEqual([2025, 2026])
     expect(rentYears(EMPTY_RENT, '2026-12-08')).toEqual([2026])
     expect(friendlyName(jpg('a'), { year: 2026, month: 1 })).toBe('rent-2026-01.jpg')
     expect(friendlyName({ ...jpg('a'), type: 'application/pdf' })).toBe('advance.pdf')
-    expect([...fileIds({ version: 1, home, receipts: [receipt(2026, 1)] })].sort()).toEqual(['adv', 'f-2026-1'])
+    expect([...fileIds({ version: 1, home, receipts: [receipt(2026, 1)], lastBackupAt: null })].sort()).toEqual(['adv', 'f-2026-1'])
   })
 
   it('guesses a missing file type from the extension', () => {
@@ -117,7 +195,7 @@ describe('zip', () => {
 })
 
 describe('rent backup', () => {
-  const data: RentData = { version: 1, home, receipts: [receipt(2026, 2, { file: null }), receipt(2026, 1)] }
+  const data: RentData = { version: 1, home, receipts: [receipt(2026, 2, { file: null }), receipt(2026, 1)], lastBackupAt: null }
   const bytes: Record<string, Uint8Array> = { adv: new Uint8Array([1]), 'f-2026-1': new Uint8Array([2, 2]) }
   const read = async (id: string) => (bytes[id] ? new Blob([bytes[id] as BlobPart]) : null)
 
@@ -144,7 +222,7 @@ describe('rent backup', () => {
 
 describe('filing a multi-page PDF', () => {
   const ym = (year: number, month: number) => ({ year, month })
-  const data: RentData = { version: 1, home: { ...home, startDate: '2026-08-01' }, receipts: [receipt(2026, 9)] }
+  const data: RentData = { version: 1, home: { ...home, startDate: '2026-08-01' }, receipts: [receipt(2026, 9)], lastBackupAt: null }
   const today = '2026-12-08'
   const months = receiptMonths(data, today)
 
