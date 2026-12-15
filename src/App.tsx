@@ -27,12 +27,15 @@ import { deleteCloud } from './lib/storage'
 
 const BANNER_KEY = 'dpdc-bill-check:sync-banner-dismissed'
 
-const TABS = ['check', 'history', 'gold', 'rent'] as const
-type Tab = (typeof TABS)[number]
-/** The open tab lives in the URL hash, so reloads and shared links keep it; #check is also the skip-link target. */
-const tabFromHash = (): Tab => {
+/** Every screen; the two electricity ones share one tab and are switched inside it. */
+const VIEWS = ['check', 'history', 'rent', 'gold'] as const
+type View = (typeof VIEWS)[number]
+type BillView = 'check' | 'history'
+const isBillView = (view: View): view is BillView => view === 'check' || view === 'history'
+/** The open screen lives in the URL hash, so reloads and shared links keep it. */
+const viewFromHash = (): View => {
   const hash = window.location.hash.slice(1)
-  return (TABS as readonly string[]).includes(hash) ? (hash as Tab) : 'check'
+  return (VIEWS as readonly string[]).includes(hash) ? (hash as View) : 'check'
 }
 
 export default function App() {
@@ -42,16 +45,23 @@ export default function App() {
   const { theme, resolved, cycle } = useTheme()
   const auth = useAuth()
   const [authOpen, setAuthOpen] = useState(false)
-  const [tab, setTab] = useState<Tab>(tabFromHash)
+  const [view, setView] = useState<View>(viewFromHash)
+  // Coming back to Electricity reopens whichever of its two screens was last in use.
+  const [billView, setBillView] = useState<BillView>(() => (isBillView(view) ? view : 'check'))
+
+  function show(next: View) {
+    setView(next)
+    if (isBillView(next)) setBillView(next)
+  }
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash())
+    const onHash = () => show(viewFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  function selectTab(next: Tab) {
-    setTab(next)
+  function selectView(next: View) {
+    show(next)
     window.history.replaceState(null, '', `#${next}`)
   }
   const [bannerDismissed, setBannerDismissed] = useState(() => {
@@ -131,91 +141,104 @@ export default function App() {
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
 
-        <Tabs value={tab} onValueChange={(v) => selectTab(v as Tab)}>
+        <Tabs
+          value={isBillView(view) ? 'electricity' : view}
+          onValueChange={(v) => selectView(v === 'electricity' ? billView : (v as View))}
+        >
           <div className="pointer-events-none sticky top-14 z-30 py-2">
             <TabsList aria-label={t('tabsLabel')} className="pointer-events-auto mx-auto flex max-w-md border shadow-sm">
-              <TabsTrigger value="check">
-                <Zap /> {t('tabCheck')}
-              </TabsTrigger>
-              <TabsTrigger value="history">
-                <ChartColumn /> {t('tabBills')}
-              </TabsTrigger>
-              <TabsTrigger value="gold">
-                <Coins /> {t('tabGold')}
+              <TabsTrigger value="electricity">
+                <Zap /> {t('tabElectricity')}
               </TabsTrigger>
               <TabsTrigger value="rent">
                 <House /> {t('tabRent')}
               </TabsTrigger>
+              <TabsTrigger value="gold">
+                <Coins /> {t('tabGold')}
+              </TabsTrigger>
             </TabsList>
           </div>
 
-          <TabsContent value="check">
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-              <div className="grid grid-cols-1 gap-5">
-                {ready ? (
-                  <CheckBillCard key={auth.state.user?.uid ?? 'guest'} data={data} update={update} />
-                ) : (
-                  <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />
-                )}
-                <p className="-mt-1 flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
-                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-                  <span>{t('whyCaptcha')}</span>
-                </p>
-              </div>
+          <TabsContent value="electricity">
+            <Tabs value={billView} onValueChange={(v) => selectView(v as BillView)} className="gap-4">
+              <TabsList aria-label={t('tabElectricityViews')} className="mx-auto h-9 w-auto rounded-lg bg-transparent p-0">
+                <TabsTrigger value="check" className="rounded-full border border-transparent px-3.5 data-[state=active]:border-border">
+                  <Zap /> {t('tabCheck')}
+                </TabsTrigger>
+                <TabsTrigger value="history" className="rounded-full border border-transparent px-3.5 data-[state=active]:border-border">
+                  <ChartColumn /> {t('tabBills')}
+                </TabsTrigger>
+              </TabsList>
 
-              <div className="grid grid-cols-1 gap-5">
-                {showBanner && (
-                  <Alert variant="info" className="relative pr-10">
-                    <Cloud />
-                    <AlertTitle>{t('syncBannerTitle')}</AlertTitle>
-                    <AlertDescription>
-                      <p>{t('syncBannerBody')}</p>
-                      <Button size="sm" className="mt-2 w-fit" onClick={() => setAuthOpen(true)}>
-                        {t('signIn')}
+            <TabsContent value="check">
+              <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 gap-5">
+                  {ready ? (
+                    <CheckBillCard key={auth.state.user?.uid ?? 'guest'} data={data} update={update} />
+                  ) : (
+                    <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />
+                  )}
+                  <p className="-mt-1 flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
+                    <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+                    <span>{t('whyCaptcha')}</span>
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-5">
+                  {showBanner && (
+                    <Alert variant="info" className="relative pr-10">
+                      <Cloud />
+                      <AlertTitle>{t('syncBannerTitle')}</AlertTitle>
+                      <AlertDescription>
+                        <p>{t('syncBannerBody')}</p>
+                        <Button size="sm" className="mt-2 w-fit" onClick={() => setAuthOpen(true)}>
+                          {t('signIn')}
+                        </Button>
+                      </AlertDescription>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="absolute top-2 right-2"
+                        aria-label={t('close')}
+                        onClick={() => {
+                          setBannerDismissed(true)
+                          try {
+                            localStorage.setItem(BANNER_KEY, '1')
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                      >
+                        <X />
                       </Button>
-                    </AlertDescription>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="absolute top-2 right-2"
-                      aria-label={t('close')}
-                      onClick={() => {
-                        setBannerDismissed(true)
-                        try {
-                          localStorage.setItem(BANNER_KEY, '1')
-                        } catch {
-                          /* ignore */
-                        }
-                      }}
-                    >
-                      <X />
-                    </Button>
-                  </Alert>
-                )}
-                {ready && (
-                  <>
-                    <AccountsCard data={data} update={update} />
-                    <HistoryCard data={data} update={update} />
-                  </>
-                )}
-                <ReminderCard />
+                    </Alert>
+                  )}
+                  {ready && (
+                    <>
+                      <AccountsCard data={data} update={update} />
+                      <HistoryCard data={data} update={update} />
+                    </>
+                  )}
+                  <ReminderCard />
+                </div>
               </div>
-            </div>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="history">
-            {ready ? <BillHistoryCard data={data} update={update} /> : <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />}
-          </TabsContent>
-
-          <TabsContent value="gold">
-            <div className="mx-auto max-w-5xl">
-              <GoldCard />
-            </div>
+            <TabsContent value="history">
+              {ready ? <BillHistoryCard data={data} update={update} /> : <Skeleton className="h-[420px] rounded-xl" aria-busy="true" />}
+            </TabsContent>
+            </Tabs>
           </TabsContent>
 
           <TabsContent value="rent">
             <div className="mx-auto max-w-5xl">
               <RentCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="gold">
+            <div className="mx-auto max-w-5xl">
+              <GoldCard />
             </div>
           </TabsContent>
         </Tabs>

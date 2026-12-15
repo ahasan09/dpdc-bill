@@ -24,8 +24,10 @@ const en = {
 
   // tabs
   tabsLabel: 'Sections',
+  tabElectricity: 'Electricity',
+  tabElectricityViews: 'Electricity views',
   tabCheck: 'Check bill',
-  tabBills: 'History',
+  tabBills: 'Bill history',
   tabGold: 'Gold',
   tabRent: 'Rent',
   moreActions: 'More actions',
@@ -384,8 +386,10 @@ const bn: Record<MessageKey, string> = {
   cloudDeleted: 'আপনার সংরক্ষিত তথ্য মুছে ফেলা হয়েছে',
 
   tabsLabel: 'বিভাগ',
+  tabElectricity: 'বিদ্যুৎ',
+  tabElectricityViews: 'বিদ্যুতের অংশ',
   tabCheck: 'বিল দেখুন',
-  tabBills: 'ইতিহাস',
+  tabBills: 'বিলের ইতিহাস',
   tabGold: 'সোনা',
   tabRent: 'ভাড়া',
   moreActions: 'আরও অপশন',
