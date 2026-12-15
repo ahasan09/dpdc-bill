@@ -1,4 +1,4 @@
-import { ChartColumn, Cloud, Coins, ExternalLink, House, ShieldCheck, Smartphone, WifiOff, X, Zap } from 'lucide-react'
+import { Cloud, Coins, ExternalLink, House, ShieldCheck, Smartphone, WifiOff, X, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AccountsCard } from './components/AccountsCard'
 import { AuthDialog } from './components/AuthDialog'
@@ -32,6 +32,8 @@ const VIEWS = ['check', 'history', 'rent', 'gold'] as const
 type View = (typeof VIEWS)[number]
 type BillView = 'check' | 'history'
 const isBillView = (view: View): view is BillView => view === 'check' || view === 'history'
+/** The small text switch between the two electricity screens. */
+const BILL_SWITCH = 'rounded-full border border-transparent px-3 text-[13px] data-[state=active]:border-border'
 /** The open screen lives in the URL hash, so reloads and shared links keep it. */
 const viewFromHash = (): View => {
   const hash = window.location.hash.slice(1)
@@ -137,16 +139,18 @@ export default function App() {
         </div>
       )}
 
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-4 pb-6 outline-none sm:pt-5">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pt-1.5 pb-6 outline-none sm:pt-3">
         {/* The page's main heading stays for screen readers and search engines, hidden from view. */}
         <h1 className="sr-only">{t('tagline')}</h1>
 
         <Tabs
           value={isBillView(view) ? 'electricity' : view}
           onValueChange={(v) => selectView(v === 'electricity' ? billView : (v as View))}
+          className="gap-2 sm:gap-3"
         >
-          <div className="pointer-events-none sticky top-14 z-30 py-2">
-            <TabsList aria-label={t('tabsLabel')} className="pointer-events-auto mx-auto flex max-w-md border shadow-sm">
+          {/* On a phone the header scrolls away and only this bar stays, to leave the screen to the content. */}
+          <div className="pointer-events-none sticky top-0 z-30 py-1.5 sm:top-14">
+            <TabsList aria-label={t('tabsLabel')} className="pointer-events-auto mx-auto flex h-10 max-w-md border shadow-sm">
               <TabsTrigger value="electricity">
                 <Zap /> {t('tabElectricity')}
               </TabsTrigger>
@@ -160,13 +164,13 @@ export default function App() {
           </div>
 
           <TabsContent value="electricity">
-            <Tabs value={billView} onValueChange={(v) => selectView(v as BillView)} className="gap-4">
-              <TabsList aria-label={t('tabElectricityViews')} className="mx-auto h-9 w-auto rounded-lg bg-transparent p-0">
-                <TabsTrigger value="check" className="rounded-full border border-transparent px-3.5 data-[state=active]:border-border">
-                  <Zap /> {t('tabCheck')}
+            <Tabs value={billView} onValueChange={(v) => selectView(v as BillView)} className="gap-2.5 sm:gap-3">
+              <TabsList aria-label={t('tabElectricityViews')} className="mx-auto h-7 w-auto gap-1 rounded-lg bg-transparent p-0">
+                <TabsTrigger value="check" className={BILL_SWITCH}>
+                  {t('tabCheck')}
                 </TabsTrigger>
-                <TabsTrigger value="history" className="rounded-full border border-transparent px-3.5 data-[state=active]:border-border">
-                  <ChartColumn /> {t('tabBills')}
+                <TabsTrigger value="history" className={BILL_SWITCH}>
+                  {t('tabBills')}
                 </TabsTrigger>
               </TabsList>
 
