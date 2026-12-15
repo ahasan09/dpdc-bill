@@ -11,6 +11,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  ReceiptText,
   ShieldCheck,
   TriangleAlert,
   Upload,
@@ -46,6 +47,7 @@ import { newId, todayIso } from '../lib/userData'
 import { Dialog } from './Dialog'
 import { DocumentDialog, HomeDialog, type DocValues, type HomeDetails } from './RentDialogs'
 import { RentPdfDialog, type FiledPage } from './RentPdfDialog'
+import { RentStatementDialog } from './RentStatementDialog'
 import { useToast } from './Toast'
 import { Button } from './ui/button'
 import { DialogFooter } from './ui/dialog'
@@ -59,7 +61,7 @@ const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd', other:
 /** 10 → "10th" */
 const ordinal = (n: number) => `${n}${SUFFIX[ORDINALS.select(n)] ?? 'th'}`
 
-type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'terms' } | { kind: 'month'; year: number; month: number } | null
+type Open = { kind: 'home' } | { kind: 'advance' } | { kind: 'terms' } | { kind: 'statement' } | { kind: 'month'; year: number; month: number } | null
 
 /** House rent: the home, its advance copy, and a receipt for each month. Stored only on this device. */
 export function RentCard() {
@@ -217,6 +219,9 @@ export function RentCard() {
           <>
             <DropdownMenuItem onSelect={() => setOpen({ kind: 'home' })}>
               <Pencil /> {t('rentEditHome')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setOpen({ kind: 'statement' })}>
+              <ReceiptText /> {t('rentStatement', { year: formatNumber(year) })}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={addReminder}>
               <CalendarPlus /> {t('rentReminder')}
@@ -431,6 +436,8 @@ export function RentCard() {
       )}
 
       <RentPdfDialog file={pdf} data={data} onClose={() => setPdf(null)} onSave={savePages} />
+
+      <RentStatementDialog open={open?.kind === 'statement'} data={data} year={year} today={today} onClose={() => setOpen(null)} />
 
       <HomeDialog
         open={open?.kind === 'home'}

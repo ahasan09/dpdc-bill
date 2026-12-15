@@ -27,6 +27,7 @@ import {
   type RentReceipt,
 } from './rent'
 import { buildBackup, readBackup, BackupError } from './rentBackup'
+import { statementHtml, statementRows, statementTotals, toCsv } from './rentStatement'
 import { fileType } from './receiptFile'
 import { crc32, makeZip, readZip } from './zip'
 
@@ -196,6 +197,43 @@ describe('rent data', () => {
     expect(fileType({ type: '', name: 'IMG_1.HEIC' })).toBe('image/heic')
     expect(fileType({ type: 'image/PNG', name: 'x' })).toBe('image/png')
     expect(fileType({ type: '', name: 'notes.txt' })).toBe('')
+  })
+})
+
+describe('rent statement', () => {
+  const data: RentData = {
+    version: 1,
+    home: { ...home, startDate: '2026-08-01' },
+    receipts: [receipt(2026, 8, { amount: 34000, serviceCharge: 4000 }), receipt(2026, 9, { amount: 30000, note: 'part' })],
+    lastBackupAt: null,
+  }
+
+  it('lists the months that have come, with what was paid', () => {
+    const rows = statementRows(data, 2026, '2026-11-05')
+    expect(rows.map((r) => [r.month, r.state, r.amount, r.serviceCharge])).toEqual([
+      [8, 'paid', 34000, 4000],
+      [9, 'paid', 30000, null],
+      [10, 'overdue', null, null],
+      [11, 'due', null, null],
+    ])
+    expect(statementTotals(rows)).toEqual({ amount: 64000, serviceCharge: 4000, paid: 2, months: 4 })
+    expect(statementRows(data, 2025, '2026-11-05')).toEqual([])
+  })
+
+  it('writes CSV a spreadsheet reads safely', () => {
+    const csv = toCsv([
+      ['Month', 'Amount', 'Note'],
+      ['August 2026', 34000, 'cash, to "caretaker" now'],
+      ['September 2026', null, '=1+1'],
+    ])
+    expect(csv).toBe('\uFEFFMonth,Amount,Note\r\nAugust 2026,34000,"cash, to ""caretaker"" now"\r\nSeptember 2026,,\'=1+1\r\n')
+  })
+
+  it('escapes everything it prints', () => {
+    const html = statementHtml({ lang: 'en', title: 'A <b>', subtitle: 's', head: ['h'], body: [['<script>x</script>']], foot: ['f&g'] })
+    expect(html).not.toContain('<script>')
+    expect(html).toContain('&#60;script&#62;')
+    expect(html).toContain('f&#38;g')
   })
 })
 
